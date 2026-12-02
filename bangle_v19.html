@@ -7170,36 +7170,7 @@ function handleCodeTabKey(e){
   const firstQty=row.querySelector('input.qty-inp');
   if(firstQty){e.preventDefault();firstQty.focus();firstQty.select();}
 }
-function handleFlatTabKey(e, oi, di, szI) {
-  if (e.key !== 'Tab' && e.key !== 'Enter') return;
-  e.preventDefault();
-  const d = S.orders[oi].designs[di];
-  const szKeys = Object.keys(d.sizes || {});
-  // Save current value
-  const curVal = parseInt(e.target.value) || 0;
-  if (!d.sizes) d.sizes = {};
-  d.sizes[szKeys[szI]] = curVal;
-  if (_hasOnlyDefault(d)) { if(!d.varieties[0].sizes)d.varieties[0].sizes={}; d.varieties[0].sizes[szKeys[szI]] = curVal; }
-  e.target._dirty = false;
-  e.target._skipBlur = true;
-  scheduleAutosave();
-  // Move to next/prev size in same row
-  let nextSzI = szI;
-  if (e.key === 'Tab') {
-    nextSzI = e.shiftKey ? szI - 1 : szI + 1;
-    if (nextSzI >= szKeys.length) nextSzI = 0;
-    if (nextSzI < 0) nextSzI = szKeys.length - 1;
-  }
-  const row = e.target.closest('tr');
-  if (row) {
-    const inputs = row.querySelectorAll('input.qty-inp');
-    if (inputs[nextSzI]) {
-      inputs[nextSzI].focus();
-      inputs[nextSzI].select();
-    }
-  }
-  setTimeout(() => { e.target._skipBlur = false; }, 50);
-}
+function handleFlatTabKey(e, oi, di, szI) { _coQtyTab(e); }
 // Tab from the variety NAME cell → first qty cell in the same row.
 // Shift+Tab: let browser handle (moves backwards naturally).
 function handleVarietyNameTabKey(e, oi, di, vi) {
@@ -7211,81 +7182,61 @@ function handleVarietyNameTabKey(e, oi, di, vi) {
   if (firstQty) { firstQty.focus(); firstQty.select(); }
 }
 
-function handleQtyTabKey(e, oi, di, vi, szI) {
-  if (e.key !== 'Tab' && e.key !== 'Enter') return;
+function handleQtyTabKey(e, oi, di, vi, szI) { _coQtyTab(e); }
+
+// ── Customer-order qty-input Tab / Enter handler (shared by plain and variety rows) ──
+// Tab → next size box in the row; after the last size, first size box of the next row
+// (same as vendor orders). Shift+Tab goes backwards. Enter → down the same size column
+// inside a variety group (plain rows: same as Tab). At the very last box we do nothing
+// special, so the browser's normal Tab carries on and the cell saves as usual.
+// IMPORTANT: this never writes the quantity itself. Each box's own oninput already saved it
+// against ITS OWN size. (The old version re-saved by position in the design's size list, which
+// could write a number into the WRONG size whenever that list differed from the columns shown.)
+function _coQtyTab(e){
+  if(e.key!=='Tab'&&e.key!=='Enter')return;
+  const el=e.target, tr=el.closest('tr'), tbl=el.closest('table');
+  if(!tr||!tbl)return;
+  const rows=Array.from(tbl.querySelectorAll('tbody tr')).filter(r=>r.querySelector('input.qty-inp'));
+  const ri=rows.indexOf(tr);
+  const inRow=Array.from(tr.querySelectorAll('input.qty-inp'));
+  const ci=inRow.indexOf(el);
+  if(ri<0||ci<0)return;
+  let target=null;
+  if(e.key==='Enter'&&tr.hasAttribute('data-vi')){
+    const di=tr.getAttribute('data-di');
+    const sib=rows.filter(r=>r.getAttribute('data-di')===di);
+    const nr=sib[(sib.indexOf(tr)+1)%sib.length];
+    target=nr?nr.querySelectorAll('input.qty-inp')[ci]:null;
+  } else if(e.key==='Enter'||!e.shiftKey){
+    target=inRow[ci+1]||(rows[ri+1]?rows[ri+1].querySelector('input.qty-inp'):null);
+  } else {
+    target=inRow[ci-1]||(rows[ri-1]?Array.from(rows[ri-1].querySelectorAll('input.qty-inp')).pop():null);
+  }
+  if(!target)return; // nothing to move to — let the browser's normal Tab / blur save handle it
   e.preventDefault();
-  const d = S.orders[oi].designs[di];
-  const szKeys = Object.keys(d.sizes || {}).sort((a,b)=>{const na=parseInt((a||'').split('/')[1])||0,nb=parseInt((b||'').split('/')[1])||0;return na!==nb?na-nb:a.localeCompare(b);});
-  const varieties = d.varieties || [];
-  // Save current value to state
-  const curVal = parseInt(e.target.value) || 0;
-  if (!d.varieties[vi].sizes) d.varieties[vi].sizes = {};
-  d.varieties[vi].sizes[szKeys[szI]] = curVal;
-  // Sync aggregate sizes
-  szKeys.forEach(s => { d.sizes[s] = varieties.reduce((a,v) => a + (parseInt((v.sizes||{})[s])||0), 0); });
-  // Mark input as clean and skip blur handler (focus is moving programmatically)
-  e.target._dirty = false;
-  e.target._skipBlur = true;
+  el._dirty=false; el._skipBlur=true; // value already saved by oninput; skip the re-render blur would cause
   scheduleAutosave();
-  // Update totals in DOM without full render
-  // Use data-di attribute to find this design's variety rows (avoids stale id reference)
-  const _tbl = e.target.closest('table');
-  const _vRows = _tbl ? Array.from(_tbl.querySelectorAll('tr[data-di="'+di+'"]')) : [];
-  if (_vRows.length) {
-    // Update current row total
-    if (_vRows[vi]) {
-      const rowTotal = szKeys.reduce((a,sz) => a + (parseInt((d.varieties[vi].sizes||{})[sz])||0), 0);
-      const totalCell = _vRows[vi].querySelector('.total-col');
-      if (totalCell) totalCell.textContent = rowTotal;
-    }
-    // Update footer column total for this size
-    if (_tbl) {
-      const footerCells = _tbl.querySelectorAll('tfoot tr td');
-      if (footerCells.length > szI + 2) {
-        const colTotal = varieties.reduce((a,v) => a + (parseInt((v.sizes||{})[szKeys[szI]])||0), 0);
-        footerCells[szI + 2].innerHTML = '<strong>' + colTotal + '</strong>';
-      }
-      // Update grand total
-      const grandTotal = szKeys.reduce((a,sz) => a + d.varieties.reduce((b,v) => b + (parseInt((v.sizes||{})[sz])||0), 0), 0);
-      const grandCell = _tbl.querySelector('tfoot .grand-total');
-      if (grandCell) grandCell.innerHTML = '<strong>' + grandTotal + '</strong>';
-    }
-  }
-  // Determine next focus target
-  let nextVi = vi, nextSzI = szI;
-  if (e.key === 'Tab') {
-    if (!e.shiftKey) {
-      nextSzI++;
-      if (nextSzI >= szKeys.length) {
-        // End of qty cells → jump to variety NAME of next row
-        const nextRow = _vRows[vi + 1];
-        if (nextRow) {
-          const nameInp = nextRow.querySelector('input.variety-name-inp');
-          if (nameInp) { nameInp.focus(); nameInp.select(); }
-        }
-        setTimeout(() => { e.target._skipBlur = false; }, 50);
-        return; // handled — don't fall through to qty focus
-      }
-    } else {
-      nextSzI--;
-      if (nextSzI < 0) { nextSzI = szKeys.length - 1; nextVi--; }
-      if (nextVi < 0) { nextVi = varieties.length - 1; }
-    }
-  } else { // Enter: move down same column
-    nextVi = (vi + 1) % varieties.length;
-    nextSzI = szI;
-  }
-  // Move focus to qty cell
-  const targetRow = _vRows[nextVi];
-  if (targetRow) {
-    const inp = targetRow.querySelectorAll('input.qty-inp')[nextSzI];
-    if (inp) {
-      inp._skipBlur = false;
-      inp.focus();
-      inp.select();
-    }
-  }
-  setTimeout(() => { e.target._skipBlur = false; }, 50);
+  _refreshQtyTotals(tbl);
+  target._skipBlur=false; target.focus(); target.select();
+  setTimeout(()=>{ el._skipBlur=false; },50);
+}
+// Recompute row totals, column totals and the grand total on screen from the boxes themselves
+// (no re-render, so focus is kept).
+function _refreshQtyTotals(tbl){
+  const rows=Array.from(tbl.querySelectorAll('tbody tr')).filter(r=>r.querySelector('input.qty-inp'));
+  if(!rows.length)return;
+  const n=rows[0].querySelectorAll('input.qty-inp').length;
+  const col=new Array(n).fill(0); let grand=0;
+  rows.forEach(r=>{
+    let t=0;
+    r.querySelectorAll('input.qty-inp').forEach((inp,k)=>{const v=parseInt(inp.value)||0;t+=v;if(k<n)col[k]+=v;});
+    const c=r.querySelector('.total-col'); if(c)c.textContent=t;
+    grand+=t;
+  });
+  const g=tbl.querySelector('tfoot .grand-total'); if(!g)return;
+  g.innerHTML='<strong>'+grand+'</strong>';
+  const tds=Array.from(g.parentElement.children), gi=tds.indexOf(g);
+  for(let k=0;k<n;k++){const td=tds[gi-n+k]; if(td)td.innerHTML='<strong>'+col[k]+'</strong>';}
 }
 
 // ── Vendor qty-input Tab / Enter handler ─────────────────────────────────────
@@ -10320,7 +10271,7 @@ function buildVendorDesignsPanel(vo,vi){
           +' oninput="upVendorFlatSizeSilent('+vi+','+di+',\''+sz+'\',this.value,'+hasOnlyDefault+');this._dirty=true"'
           +' onblur="if(this._dirty&&!this._skipBlur){this._dirty=false;upVendorFlatSize('+vi+','+di+',\''+sz+'\',this.value,'+hasOnlyDefault+')}"'
           +' onfocus="this.select()" onkeydown="handleVendorQtyTab(event,this)" tabindex="0"></td>').join('');
-        tbody+='<tr style="background:'+(d.received?'#F0FFF4':'#fff')+';border-left:'+(d.onHold?'4px solid #FF9800':'4px solid transparent')+'">'
+        tbody+='<tr style="background:'+(d.received?'#F0FFF4':'#fff')+';border-left:'+(d.onHold?'4px solid #FF9800':(d.received?'4px solid #4CAF50':'4px solid transparent'))+'">'
           +'<td><input class="variety-name-inp" value="'+esc(d.code||'')+'" placeholder="Code" oninput="S.vendorOrders['+vi+'].designs['+di+'].code=this.value;scheduleAutosave()" onkeydown="handleCodeTabKey(event)" onblur="rebuildVocab()" tabindex="0" style="max-width:110px">'+_holdBadgeHtml(d,'toggleVOHold('+vi+','+di+',-1)')+'</td>'
           +'<td><div class="variety-img-cell">'+imgCells+addImgBtn+'</div></td>'
           +sizeCells
@@ -10373,7 +10324,7 @@ function buildVendorDesignsPanel(vo,vi){
             +' oninput="upVendorVarietySizeSilent('+vi+','+di+','+vri+',\''+sz+'\',this.value);this._dirty=true"'
             +' onblur="if(this._dirty&&!this._skipBlur){this._dirty=false;upVendorVarietySize('+vi+','+di+','+vri+',\''+sz+'\',this.value)}"'
             +' onfocus="this.select()" onkeydown="handleVendorQtyTab(event,this)" tabindex="0"></td>').join('');
-          tbody+='<tr style="background:'+(v.received?'#F0FFF4':'#FAFAFF')+';border-left:'+(v.onHold?'4px solid #FF9800':'4px solid transparent')+'">'
+          tbody+='<tr style="background:'+(v.received?'#F0FFF4':'#FAFAFF')+';border-left:'+(v.onHold?'4px solid #FF9800':(v.received?'4px solid #4CAF50':'4px solid transparent'))+'">'
             +'<td style="padding-left:22px"><span style="color:#AFA9EC;margin-right:4px;font-size:13px">└</span>'
               +'<input class="variety-name-inp" value="'+esc(v.name||'Variety '+(vri+1))+'" oninput="S.vendorOrders['+vi+'].designs['+di+'].varieties['+vri+'].name=this.value;scheduleAutosave()" placeholder="e.g. L 11" tabindex="0" style="max-width:100px">'+_holdBadgeHtml(v,'toggleVOHold('+vi+','+di+','+vri+')')+'</td>'
             +'<td><div class="variety-img-cell">'+varImgs+addVarImg+'</div></td>'
