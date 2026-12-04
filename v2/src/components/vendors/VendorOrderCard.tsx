@@ -112,11 +112,12 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
         <div className="flex flex-col gap-1 mb-3">
           {order.designs!.map(d => {
             const sourceCount = d.sources?.length ?? 0;
+            const rowReceived = !!d.received || ((d.varieties?.length ?? 0) > 0 && d.varieties!.every(v => v.received));
             // Every photo on this row (its own + each variety's) — click one to page through them all,
             // same as Phase 1's design-row thumbnails.
             const rowPhotos = [...(d.images ?? []), ...(d.varieties ?? []).flatMap(v => v.images ?? [])];
             return (
-              <div key={d.id} className={`flex items-center gap-2 bg-white border rounded-lg px-2.5 py-1.5 text-xs ${d.onHold ? 'border-amber-400/40 border-l-2' : 'border-black/10'}`}>
+              <div key={d.id} className={`flex items-center gap-2 bg-white border rounded-lg px-2.5 py-1.5 text-xs ${d.onHold ? 'border-amber-400/40 border-l-4 border-l-amber-400' : rowReceived ? 'border-green-500/30 border-l-4 border-l-green-500 bg-green-50/40' : 'border-black/10'}`}>
                 {rowPhotos.length > 0 && (
                   <div className="flex gap-1 flex-shrink-0">
                     {rowPhotos.slice(0, 3).map((img, i) => (

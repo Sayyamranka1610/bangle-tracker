@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AppData, Order, EmbeddedDesign, DesignVariety, DesignImage, VendorOrder, VendorPipelineFields } from '../../types';
 import { uid } from '../../lib/orderUtils';
 import { DEFAULT_SIZES } from '../../lib/designUtils';
+import { qtyTab } from '../../lib/qtyTab';
 import { dedupedVendorsOfType, setPipeVendor, setKarigarVendor, setPlatingVendor, toggleReceived, toggleVarietyDone, hasOnlyDefault, setHold, clearHold } from '../../lib/coStageUtils';
 import { karigarHistory, suggestionFor, type KarigarSuggestion } from '../../lib/karigarHistoryUtils';
 import PhotoPickerModal from '../designs/PhotoPickerModal';
@@ -320,7 +321,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                     const isEditingName = editingVarName?.di === di && editingVarName.vi === vi;
 
                     return (
-                      <tr key={v.id} className={`border-b border-black/[0.07] ${v.onHold ? 'border-l-2 border-l-amber-400' : ''}`}>
+                      <tr key={v.id} className={`border-b border-black/[0.07] ${v.onHold ? 'border-l-4 border-l-amber-400' : v.done ? 'border-l-4 border-l-green-500' : ''}`}>
                         <td className="pr-3 py-1.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {canEdit && isEditingName ? (
@@ -358,6 +359,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                               <input type="number" min="0"
                                 value={v.sizes?.[sz] || ''}
                                 onChange={e => updateVarietySize(di, vi, sz, Number(e.target.value))}
+                                data-qty="1" onKeyDown={qtyTab}
                                 className="w-12 bg-white border border-black/10 rounded px-1 py-0.5 text-[#1a1916] text-xs text-center focus:outline-none focus:border-[#534AB7]"
                                 placeholder="0" />
                             ) : (
