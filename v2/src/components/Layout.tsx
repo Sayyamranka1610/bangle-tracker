@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { computeFollowUps } from '../lib/followUpUtils';
 import ToastContainer from './ToastContainer';
+import SaveBar from './safety/SaveBar';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: '📊' },
@@ -136,6 +137,7 @@ export default function Layout() {
           (and the fixed read-only banner above it, when both are present);
           neither is fixed/overlapping at md+, so no padding is needed there. */}
       <main className={`flex-1 overflow-auto ${isReadOnly ? 'pt-[68px] md:pt-6' : 'pt-11 md:pt-0'}`}>
+        <SaveBar />
         <Outlet />
       </main>
 

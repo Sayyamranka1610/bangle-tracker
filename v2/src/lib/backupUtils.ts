@@ -82,6 +82,17 @@ export async function maybeSnapshotBackup(getStr: () => string, counts: SaveCoun
   } catch (e) { console.warn('Backup snapshot failed:', e); }
 }
 
+/** Unconditional restore point (used right before a restore replaces everything). */
+export async function forceSnapshot(data: AppData): Promise<boolean> {
+  try {
+    const counts = appDataCounts(data);
+    const key = new Date().toISOString().replace(/[.:]/g, '-');
+    const body = JSON.stringify({ data: JSON.stringify(data), savedAt: new Date().toISOString(), orders: counts.orders, vendorOrders: counts.vendorOrders });
+    const put = await fetch(`${FB_BACKUPS_ROOT}/${key}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+    return put.ok;
+  } catch { return false; }
+}
+
 /** One copy per calendar day, newest 30 days kept. First healthy save of the day wins. */
 export async function maybeDailyBackup(getStr: () => string, counts: SaveCounts): Promise<void> {
   try {

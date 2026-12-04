@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Safety net - preview (nothing is built yet)</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f8;margin:0;color:#1f2937}
+h2{margin:28px 20px 6px;font-size:15px;color:#534AB7}
+.note{margin:0 20px 10px;font-size:13px;color:#555}
+.frame{margin:0 20px;background:#fff;border:1px solid #d9dbe6;border-radius:10px;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:#fafaff;border-bottom:1px solid #e5e7f0}
+.dot{width:10px;height:10px;border-radius:50%;background:#16a34a;display:inline-block;margin-right:5px}
+.st{font-size:13px;margin-right:8px}
+button{font:13px inherit;padding:6px 11px;border:1px solid #c7c9e0;background:#fff;border-radius:7px;cursor:pointer}
+button.p{background:#534AB7;color:#fff;border-color:#534AB7}
+button:disabled{opacity:.4;cursor:default}
+.sp{flex:1}
+.banner{background:#fff7e0;border-bottom:1px solid #f0d58a;padding:9px 14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.body{padding:14px;font-size:13px;color:#888}
+.modal{margin:0 20px;background:#fff;border:1px solid #d9dbe6;border-radius:10px;max-width:640px}
+.modal h3{margin:0;padding:12px 16px;border-bottom:1px solid #eee;font-size:15px}
+.modal .c{padding:12px 16px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:6px 8px;border-bottom:1px solid #f0f0f5;text-align:left}
+th{color:#777;font-weight:600}
+.tag{font-size:11px;background:#e8e6fb;color:#534AB7;border-radius:4px;padding:1px 6px}
+.warn{background:#fdecec;border:1px solid #f5b5b5;border-radius:8px;padding:10px;font-size:13px;margin-top:10px}
+</style></head><body>
+<h2>1. The bar at the top of every page (owner only)</h2>
+<p class="note">Same buttons as the old app. Workers (read-only) only see the status dot and "Backup".</p>
+<div class="frame">
+  <div class="bar">
+    <span class="st"><span class="dot"></span>Saved 2 min ago</span>
+    <button>↶ Undo</button><button disabled>↷ Redo</button>
+    <button class="p">💾 Save now</button>
+    <span class="sp"></span>
+    <button>⬇ Backup file</button><button>⬆ Restore file</button>
+    <button>🕘 Version History</button><button>🩺 Data Health</button><button>🖼 Image Backup CSV</button>
+  </div>
+  <div class="banner">⚠️ <b>It has been 9 days since you saved a backup file to your computer.</b>
+    <button class="p">Download backup now</button><button>Remind me in 3 days</button></div>
+  <div class="body">…the normal page (Orders, Vendors, etc.) continues below…</div>
+</div>
+
+<h2>2. 🕘 Version History</h2>
+<p class="note">Lists the automatic copies the app now makes (one per day for 30 days, one per hour for the last 30 hours). Opening the list downloads nothing big. Restore is always asked twice and takes a fresh backup of "now" first.</p>
+<div class="modal"><h3>🕘 Version History</h3><div class="c">
+<table><tr><th>When</th><th>Type</th><th>Orders</th><th>Vendor orders</th><th></th></tr>
+<tr><td>Today, 3:10 pm</td><td><span class="tag">hourly</span></td><td>130</td><td>225</td><td><button>Restore…</button></td></tr>
+<tr><td>Today, 2:05 pm</td><td><span class="tag">hourly</span></td><td>130</td><td>225</td><td><button>Restore…</button></td></tr>
+<tr><td>Yesterday</td><td><span class="tag">daily</span></td><td>129</td><td>224</td><td><button>Restore…</button></td></tr>
+<tr><td>3 Dec</td><td><span class="tag">daily</span></td><td>127</td><td>221</td><td><button>Restore…</button></td></tr>
+</table>
+<div class="warn"><b>Restore this copy from yesterday?</b><br>Your current data will be replaced by that copy (129 orders, 224 vendor orders). A backup of the current data is saved first, so you can undo this from Version History.
+<div style="margin-top:8px"><button class="p">Yes, restore</button> <button>Cancel</button></div></div>
+</div></div>
+
+<h2>3. 🩺 Data Health</h2>
+<p class="note">A read-only check; changes nothing.</p>
+<div class="modal"><h3>🩺 Data Health</h3><div class="c">
+<table>
+<tr><td>Orders / vendor orders in the cloud</td><td>130 / 225</td></tr>
+<tr><td>Last automatic hourly copy</td><td>Today 3:10 pm ✅</td></tr>
+<tr><td>Last daily copy</td><td>Today ✅</td></tr>
+<tr><td>Last backup file saved to this computer</td><td>9 days ago ⚠️</td></tr>
+<tr><td>Photos only on another device (not in cloud)</td><td>32 ⚠️ (run "Migrate Images" in the old app)</td></tr>
+<tr><td>Edit lock</td><td>You hold it ✅</td></tr>
+</table></div></div>
+
+<h2>What I will NOT add</h2>
+<p class="note">"Reset all data" (too dangerous) and "Migrate Images" (it works on photos stored inside the old app's own browser storage, which the new app cannot see).<br>
+Undo/Redo will keep only the last ~30 changes in memory, never the empty pre-login state (the bug from 5 Nov), and Ctrl+Z will not fire while you are typing in a box.</p>
+<p class="note" style="margin-bottom:30px"><i>This is a picture only - nothing here works yet.</i></p>
+</body></html>
