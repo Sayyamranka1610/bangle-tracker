@@ -198,3 +198,63 @@ Method: read Phase 1's real screen code (`bangle_v19.html`) page by page and com
 - I1. Inventory tab (Stock view + ledger): production has 0 stock items and 52 frozen ledger entries — effectively unused. **OWNER DECISION 2026-11-05: do NOT rebuild Inventory in Phase 2.** Closed.
 - M1. Phone layout: Orders/Vendors stat-card rows (4–5 across) cramped at 375px.
 - L1. Known pre-existing lint errors left alone (listed above).
+
+
+---
+
+## Phase 1 change map — everything the live app has been through (written 2026-12-04, owner-requested BEFORE building the rest of Phase 2)
+
+Source: `git log` of `bangle_v19.html`, `bangle-sw.js`, `manifest.json` — **338 commits, 2026-05-12 → 2026-12-02.** Phase 2 was scaffolded on 2026-06-03 (commit `0394e5f`), so **~306 of those commits (and ~72 since 2026-08-01) happened while Phase 2 was being built.** Phase 1 never stopped changing; this is the full story, grouped by theme. Status column = what Phase 2 does today (✅ done, 🟡 partly/unverified, ❌ not built, ⛔ owner said skip, ➖ not needed).
+
+### Era 1 — Foundation (2026-05-12 → 05-28): the app is born
+Google-Drive version → Firebase real-time sync (05-12); login + multi-user + **exclusive edit lock** (05-18/19/26); Excel/CSV order import, Units, Masters, vendor panel (05-13/14); Vendor Orders tab (05-13); mobile-friendly + installable PWA (05-15); production stages (05-16, later scrapped); print layouts (05-18…); images moved to Firebase `/bangImages` (05-20), then OOM-crash fixes (05-22, 05-28); "deleted orders resurrect" data-loss fix (05-21).
+→ Phase 2: ✅ all core concepts exist (audited 08-07/08). Production stages ➖ (scrapped in Phase 1).
+
+### Era 2 — Cloud move & big feature burst (2026-06-02 → 06-19)
+- Phase 1 plan steps: **Sentry** (06-02) ✅ #54; **Cloudflare R2 photos** (06-02/03) ✅ (R2 URLs display); Cloudflare Pages.
+- **Image tooling** (06-03): Migrate Images to Cloud, auto-migrate IDB→R2 on startup, Image Recovery Panel, Photo Manager bulk upload, **Image Library** (folders, upload, rclone sync, delete-all), **Image Backup CSV manifest** (ca1d482). → Library ✅ #27/#31/#36/#37. **Photo Manager "Upload & Assign to Orders", Image Backup CSV, Migrate Images: ❌ (audit P2/S2).**
+- **Orders/Vendor Orders UX** (06-03 → 06-12): split-panel layout, design-code in orders, sidebar status dots, per-design/variety "done" ticks, Dispatch tab (later hidden 06-10), delete-size-column warning, new design inherits sizes, Tab-key navigation, frozen first column, scroll-position preserved, size-column sort order (a long fight, 06-08). → ✅ mostly (#8, #10); Tab-key behaviour 🟡 see f6d8c56 below.
+- **Vendor Orders**: import rows from Customer Orders (06-08), Vendor Summary tab, Link-to-CO per row, per-row received toggle, **vendor type tabs All/Pipe/Karigar/Plating** + Masters vendor type (06-10), live "which VO is this variety in" badge, karigar sync on link. → ✅ #9, #11, #26; **type tabs, add/edit designs inside a VO ❌ (audit V2).**
+- **Excel templates** with real dropdown cells + Valid Names sheet + new-name approval (06-05…06-10), vendor Excel template with Order Type. → 🟡 customer import ✅ #32; **vendor Excel template/import ❌ (verify).**
+- **Production-stage tracker** bar + pills on order headers, Pipeline in Analytics, "% done = dispatched varieties" (06-12/15). → ✅ #21 (pipeline); header pills 🟡 verify.
+- **Assign tab** (06-18/19): split-screen CO→VO workflow. → ✅ #26.
+- **Analytics** (06-18/19): customer batching, stage drill-down with images, deadlines panel (removed same day), design-code lookup, all-stages view. → ✅ #21, #29; click-through ✅ #33.
+- **Print/PDF** (06-08…06-29, ~25 commits): blank first page, huge photos, blur-fill, keep header with photos, break rules, vendor print = customer print style. → 🟡 Phase 2 has scoped print (#41, #49, Designs #34); **order-level print/export menus ❌ (audit O1).**
+- **Safety**: cloud-save failure banner + tab-close guard (06-17), auto-retry failed pushes every 30 s, rescue local-only vendor orders (06-29), lock thrash fix (06-11), 401 fix, login dropdown reverted. → 🟡 retry/lock ✅ present; **save-failure banner & tab-close guard: verify.**
+- **Performance/OOM**: lazy images, strip-in-place, IDB cache, migration yield (06-09, 06-12). → ➖ mostly Phase-1-only (IndexedDB); Phase 2 uses URLs.
+
+### Era 3 — Stabilisation (2026-06-22 → 07-31)
+Library folder-upload fixes (06-22) ✅; print blank-page fixes (06-24/25/29) 🟡; image migration non-blocking / "Page Unresponsive" fixes (07-15/16/22) ➖; **Duplicate order button** (07-25) ✅ + #52 fix; **Archive/Restore orders** (07-29) ✅ #7; import picker blocks already-imported rows (07-29) ✅; **Follow-ups checklist** + rules + Hinglish (07-31) ✅ #46.
+
+### Era 4 — Follow-ups and the Aug 6 wipe (2026-08-01 → 08-11)
+- Confirm before archiving an incomplete order (08-01) ✅ verify; vendor "received" badge undercount fix (08-01) ✅ #61; turnaround analytics + retire Production Stages tab (08-03) ✅ #30/#13; group follow-ups by vendor (08-03) ✅.
+- **"Kya Bola?" mandatory response**, followUpSnapshot + daily email Worker (08-05) ✅ #46 (email Worker is separate, code-only).
+- PWA scope narrowed then **fully reverted** (08-06) ➖.
+- **08-06 data-wipe incident → "data-loss safety net" (5cbb033)**: guard against accidental wipe, hourly cloud backup (`/appDataBackups`), Version History. → guard ✅ #2/#28; **hourly backups + Version History ❌ (audit S1/S2).**
+- 08-07: startup performance fixes, "Save now" honesty fix, false follow-up fixes, SW update caching fix, larger print text + optional rate column. → ➖ mostly Phase-1-only; false-follow-up rules ✅ verify; **"Save now" button ❌ (S2)**.
+- 08-08: OOM cap on IDB cache, auto-prune orphaned local images ➖ Phase-1-only.
+- 08-10/11: **follow-up history recall, conversation trail, Saare Trails reorg** ✅ #57/#59; scroll-jump fixes ➖ (React doesn't have it, verified).
+
+### Era 5 — Retail/Pooling/Vendor-statement burst (2026-08-25 → 09-23)
+- 08-25: **Dashboard + Pooling Board with design families**, **order value from rates + per-row notes**, Rate/Note columns in Excel template, **unit now required**, bulk unit fixer, "Unit missing" fixes, auto-update to newest version. → ✅ #35, #38; **bulk unit fixer ❌ (small; verify need)**; auto-update ✅ (vite-plugin-pwa).
+- 08-26: **Photo storage tool + photo coverage report**, "tell the truth about failed offline saves", CNC rows show imported rates. → **❌ photo coverage/storage (audit P2)**; save-failure honesty 🟡 verify.
+- 08-27: print order total with rates + notes option → ❌ (known gap, part of O1).
+- 08-31 → 09-01: multi-customer VO rows, internal vs vendor print, Pooling photo zoom, **Karigar History**, unit-error sweep. → ✅ #39–#41.
+- 09-07: Pooling MAKE-row rework, exclude a customer, double-Tab bug. → ✅ #48, #58 (double-Tab: n/a).
+- 09-09 (12 commits): unit-aware pooling, Hold flag, **Follow-up ledger redesign + vendor PDF statement**, who-modal fixes, received-sync CO↔VO, multi-select. → ✅ #42–#47, #49, #50 (VO→CO only).
+- 09-11 → 09-23: bigger statement photos/text ✅ #49; duplicate-link fix ✅ #52; vendor-linking filter ✅ #51; reconcile button ✅ #50; pooled-sibling question on CO tick ❌ (pending #18); archived excluded from statement ✅ #61; "no photo vs other device" 🟡; pending summary at top of statement (717b8c3) 🟡 verify; **shortfall message checks existing stock first (b4ffc93)** 🟡 verify.
+
+### Era 6 — Safety hardening (2026-11-05)
+- `a2b26ee` daily backup copy kept 30 days; Version History no longer downloads full copies. → ❌ (S1)
+- `57520d2` weekly backup-reminder banner for owner. → ❌ (S2)
+- `28568bf` **Ctrl+Z could wipe all data** (undo history contained the pre-login empty state). → Phase 2 has NO undo at all, so the bug can't happen; must be avoided when Undo is built (S2).
+- `c84e6fc` **harden data-loss guard**: cover inventory/stock/designs, never upload an empty state blindly. → 🟡 Phase 2 guard only checks orders/vendorOrders; hardened version is drafted in uncommitted `lib/backupUtils.ts` (S1/S2).
+
+### Era 7 — Latest (2026-12-02)
+- `f6d8c56` **Tab overwrote the wrong size in customer orders; vendor Tab flow; green "received" stripe.** → ❌ not ported. Must check Phase 2's DesignsTab/VendorOrderCard keyboard flow and add the green received stripe.
+
+### Scorecard (what this map shows)
+- **Safe and done:** all order/vendor/pooling/follow-up/statement/karigar-history/dashboard logic through 2026-09-18, Library, Assign, Masters, Analytics, Excel import, light theme, magnifier, archived/received handling.
+- **Still missing, by importance:** (1) cloud backups hourly+daily (S1) and backup/restore/version history/reminder/undo/save-now/data-health (S2) + hardened guard; (2) `f6d8c56` Tab-flow + green stripe; (3) vendor-order design editing + type tabs (V2); (4) order-level export/print menus + attached-file download (O1/O2); (5) photo coverage / Upload & Assign / `__IDB__` placeholder (P1/P2); (6) small unlogged Phase 1 items listed "verify" above (pooled-sibling prompt #18, vendor Excel template, save-failure banner + tab-close guard, bulk unit fixer, statement top summary `717b8c3`, stock-aware shortfall `b4ffc93`, header stage pills); (7) global header Share/Install/filter bar (G1); (8) analytics extras (A1); (9) phone stat cards (M1).
+- **Process gap found:** only ~20 of ~72 commits since 2026-08-01 were ever logged in "Pending" by the Phase 1 session. The git-log map above replaces relying on that table; re-run `git log --since=<this date> -- bangle_v19.html` before cutover to catch anything new.
+- **Intentionally not ported:** Inventory/Stock (owner decision), design.stages[] checklist, 4-state order alert, Production Stages tab, Migrate Images / IndexedDB tools (device-local to Phase 1's origin), "Reset all".
