@@ -26,6 +26,11 @@ function isDefaultOnly(d: VendorDesign): boolean {
   return v.length === 1 && !(n && n !== 'default');
 }
 
+/** True when a vendor design is one plain row (no varieties, or only a blank/"Default" one). */
+export function isFlatVendorRow(d: VendorDesign): boolean {
+  return (d.varieties ?? []).length === 0 || isDefaultOnly(d);
+}
+
 /** Every size on the row has come back in full (Phase 2's quantity-based receiving). */
 function quantitiesCovered(sizes: Record<string, number> | undefined, recv: Record<string, number> | undefined): boolean {
   const entries = Object.entries(sizes ?? {}).filter(([, n]) => (Number(n) || 0) > 0);

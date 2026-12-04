@@ -203,6 +203,7 @@ export interface VendorDesign {
   images?: DesignImage[];
   varieties?: DesignVariety[];
   unit?: string;
+  rate?: number;
   // ── Retail additions (Aug 2026) ──
   // WHERE the pooled quantity came from. Without this, clubbing several
   // customers into one batch loses track of who is owed what — see

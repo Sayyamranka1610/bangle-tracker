@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vendor order editing - preview (picture only)</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f8;margin:0;color:#1f2937;font-size:13px}
+h2{margin:26px 20px 6px;font-size:15px;color:#534AB7}
+.note{margin:0 20px 10px;color:#555}
+.card{margin:0 20px;background:#fff;border:1px solid #d9dbe6;border-radius:10px;overflow:hidden}
+.tabs{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid #eee;flex-wrap:wrap}
+.tab{padding:5px 12px;border-radius:16px;border:1px solid #c7c9e0;background:#fff}
+.tab.on{background:#534AB7;color:#fff;border-color:#534AB7}
+.head{display:flex;gap:8px;align-items:center;padding:10px 14px;background:#fafaff;border-bottom:1px solid #eee;flex-wrap:wrap}
+button{font:inherit;padding:5px 10px;border:1px solid #c7c9e0;background:#fff;border-radius:7px;cursor:pointer}
+.g{background:#E8F5E9;color:#1B5E20;border-color:#A5D6A7}.p{background:#534AB7;color:#fff;border-color:#534AB7}
+.sp{flex:1}
+table{width:100%;border-collapse:collapse}
+th{font-weight:600;color:#777;text-align:center;padding:6px;border-bottom:1px solid #eee;font-size:12px}
+td{padding:5px 6px;border-bottom:1px solid #f1f1f6;text-align:center}
+td:first-child,th:first-child{text-align:left}
+input,select{font:inherit;padding:3px 5px;border:1px solid #d3d5e6;border-radius:5px}
+input.q{width:44px;text-align:center}
+.ph{display:inline-block;width:30px;height:30px;border-radius:5px;background:#e6e3fb;border:1px solid #AFA9EC;vertical-align:middle;margin-right:2px}
+.rec{border-left:4px solid #4CAF50;background:#F0FFF4}
+.sub td:first-child{padding-left:22px}
+.x{color:#b91c1c;border:none;background:none;cursor:pointer}
+</style></head><body>
+
+<h2>1. Type tabs at the top of the Vendors page</h2>
+<p class="note">Same as the old app: filter vendor orders by what the vendor does. Counts come from the real orders.</p>
+<div class="card"><div class="tabs">
+<span class="tab on">All (86)</span><span class="tab">Pipe (5)</span><span class="tab">Karigar (79)</span><span class="tab">Plating (2)</span>
+<span class="sp"></span><span class="tab on" style="background:#fff;color:#534AB7">Active</span><span class="tab">✅ Completed</span><span class="tab">📦 Archived (140)</span></div></div>
+
+<h2>2. Inside a vendor order: the Designs list becomes editable (owner only)</h2>
+<p class="note">Today a vendor order card only lists design codes and total quantity. After this, opening it shows a table like the old app's, where you can type directly. Workers still see it read-only.</p>
+<div class="card">
+<div class="head"><b>Designs &amp; Varieties (3)</b> - Order total: <b>340 pairs</b><span class="sp"></span>
+<button class="g">📥 Import from customer orders</button><button class="p">+ Add manually</button></div>
+<table>
+<tr><th>Design code</th><th>Photos</th><th>2/2</th><th>2/4</th><th>2/6</th><th>2/8</th><th>Total</th><th>Unit</th><th>Rate (₹)</th><th>Received</th><th></th></tr>
+<tr class="rec"><td><input value="913" style="width:70px"></td><td><span class="ph"></span><span class="ph"></span> <button>+ Photo</button></td>
+<td><input class="q" value="20"></td><td><input class="q" value="40"></td><td><input class="q" value="40"></td><td><input class="q" value="20"></td><td><b>120</b></td>
+<td><select><option>pairs</option></select></td><td><input class="q" value="85"></td><td>✅</td><td><button>+ Var</button> <button class="x">Remove</button></td></tr>
+<tr><td><input value="12MM" style="width:70px"></td><td><span class="ph"></span> <button>+ Photo</button></td>
+<td colspan="4" style="color:#888;text-align:center">varieties below</td><td><b>150</b></td><td></td><td></td><td></td><td><button>+ Var</button> <button class="x">Remove</button></td></tr>
+<tr class="sub"><td>└ <input value="SH-17" style="width:60px"></td><td><span class="ph"></span></td><td><input class="q" value="30"></td><td><input class="q" value="30"></td><td><input class="q" value="10"></td><td><input class="q" value="0"></td><td>70</td><td><select><option>pairs</option></select></td><td><input class="q" value="90"></td><td>☐</td><td><button class="x">✕</button></td></tr>
+<tr class="sub"><td>└ <input value="SH-21" style="width:60px"></td><td><span class="ph"></span></td><td><input class="q" value="20"></td><td><input class="q" value="40"></td><td><input class="q" value="20"></td><td><input class="q" value="0"></td><td>80</td><td><select><option>pairs</option></select></td><td><input class="q" value="90"></td><td>☐</td><td><button class="x">✕</button></td></tr>
+</table>
+<div style="padding:8px 14px"><button>+ Add size column</button> <span style="color:#888">Tab moves between boxes (as in customer orders). The green stripe marks received rows.</span></div>
+</div>
+
+<h2>3. What each button does</h2>
+<p class="note">
+<b>+ Add manually</b> - adds a blank design row (code, photos, sizes).<br>
+<b>+ Var / ✕</b> - add or delete one variety under a design.<br>
+<b>Remove</b> - deletes the design row after a "are you sure" box.<br>
+<b>Unit / Rate</b> - same choices as customer orders (units list from Masters).<br>
+<b>Received tick</b> - same as today, just editable here too.<br>
+<b>Import from customer orders</b> - already exists in Phase 2 as the Assign page; this button just opens it for this vendor order.<br>
+<b>Not included:</b> pooling "👥 customers" links stay exactly as they work today; typing a quantity on a pooled row will warn that it is shared.</p>
+<p class="note" style="margin-bottom:30px"><i>Picture only - nothing here works yet.</i></p>
+</body></html>

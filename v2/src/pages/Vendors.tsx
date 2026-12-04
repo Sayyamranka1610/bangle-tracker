@@ -148,6 +148,12 @@ export default function Vendors() {
     persist(next, 'Hold', `"${label}" in ${order.orderId} — ${cleared ? 'removed' : (d.onHold ? 'updated' : 'added')}${!cleared && reason ? `: ${reason.trim()}` : ''}`, false);
   }
 
+  // Edits made in the vendor order's designs table. Typing saves after the usual
+  // short pause; structural changes (add/remove, ticks) save at once.
+  function handleDesignsEdit(next: VendorOrder, detail: string, immediate: boolean) {
+    persist(vendorOrders.map(o => o.id === next.id ? next : o), immediate ? 'Edit vendor order' : undefined, detail, immediate);
+  }
+
   // Who-modal (link/unlink a customer on a pooled vendor-order row) touches
   // BOTH vendorOrders and orders at once — a customer's own row and the
   // vendor batch it's linked to must always agree on importedToVOId, so
@@ -406,6 +412,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
                         onStatusChange={handleStatusChange}
                         onWhoChange={handleWhoChange}
                         onHoldToggle={handleHoldToggle}
+                        onDesignsEdit={handleDesignsEdit}
                       />
                     ))}
                   </div>

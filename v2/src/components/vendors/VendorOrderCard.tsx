@@ -8,6 +8,7 @@ import { printVendorOrder } from '../../lib/vendorPrintUtils';
 import { vendorAlert, voRowsProgress, STATUS_PCT, STATUS_LABELS, ALL_STATUSES, ALERT_CONFIG } from '../../lib/vendorUtils';
 import FollowUpTrail from '../followups/FollowUpTrail';
 import { useLightbox } from '../lightboxContext';
+import VendorDesignsEditor from './VendorDesignsEditor';
 
 interface Props {
   order: VendorOrder;
@@ -20,6 +21,7 @@ interface Props {
   onStatusChange: (o: VendorOrder, status: VendorStatus) => void;
   onWhoChange: (patch: { vendorOrders: VendorOrder[]; orders?: Order[] }, auditDetail: string) => void;
   onHoldToggle: (order: VendorOrder, designId: string) => void;
+  onDesignsEdit: (next: VendorOrder, detail: string, immediate: boolean) => void;
 }
 
 const priorityColors: Record<string, string> = {
@@ -32,7 +34,7 @@ const priorityLabels: Record<string, string> = {
   normal: '', urgent: '⚡ Urgent', critical: '🔴 Critical',
 };
 
-export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle }: Props) {
+export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit }: Props) {
   const lightbox = useLightbox();
   const [receiving, setReceiving] = useState(false);
   const [showDesigns, setShowDesigns] = useState(false);
@@ -89,9 +91,9 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#1a1916]/60 mb-3">
         <span>📅 Start {order.startDate}</span>
         {order.deliveryDate && <span>🚚 Due {order.deliveryDate}</span>}
-        {(order.designs?.length ?? 0) > 0 && (
+        {((order.designs?.length ?? 0) > 0 || canEdit) && (
           <button onClick={() => setShowDesigns(s => !s)} className="hover:text-[#1a1916] transition-colors">
-            🎨 {order.designs!.length} design{order.designs!.length !== 1 ? 's' : ''} {showDesigns ? '▾' : '▸'}
+            🎨 {order.designs?.length ?? 0} design{(order.designs?.length ?? 0) !== 1 ? 's' : ''} {showDesigns ? '▾' : '▸'}
           </button>
         )}
         {rows.total > 0 && (
@@ -108,7 +110,11 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
       </div>
 
       {/* Design rows — code, quantity, and who it's for if pooled from customers */}
-      {showDesigns && (order.designs?.length ?? 0) > 0 && (
+      {showDesigns && canEdit && (
+        <VendorDesignsEditor order={order} data={data} units={data.vocabulary?.units ?? ['pcs', 'pairs', 'jotta']} canEdit
+          onEdit={onDesignsEdit} onPatch={onWhoChange} onWho={setWhoDesignId} onHold={id => onHoldToggle(order, id)} />
+      )}
+      {showDesigns && !canEdit && (order.designs?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-1 mb-3">
           {order.designs!.map(d => {
             const sourceCount = d.sources?.length ?? 0;
