@@ -2,6 +2,7 @@ import { createContext, useContext, useReducer, useEffect, useRef, useCallback, 
 import { db, PATHS, fetchAppData, pushAppData, listenAppData } from '../lib/firebase';
 import type { AppData, Session, EditLock } from '../types';
 import DestructiveSaveModal from '../components/DestructiveSaveModal';
+import { appDataCounts, normaliseCounts, looksLikeAccidentalWipe, maybeSnapshotBackup, maybeDailyBackup, type SaveCounts } from '../lib/backupUtils';
 
 const LOCK_EXPIRE_MS = 5 * 60 * 1000;
 const HEARTBEAT_MS = 60 * 1000;
@@ -58,19 +59,7 @@ function reducer(state: AppState, action: Action): AppState {
   }
 }
 
-// ─── Anti-data-loss guard (mirrors Phase 1's _looksLikeAccidentalWipe) ───────
-// Added after a real incident (Aug 6 2026) where a stale/empty state got
-// pushed to Firebase and silently wiped 68 customer orders + 105 vendor
-// orders. Deleting one or two orders is normal; losing a large chunk at once
-// is not — block that and make the caller reload instead of trusting it.
-
-interface RemoteCounts { orders: number; vendorOrders: number }
-
-function looksLikeAccidentalWipe(remote: RemoteCounts | null, local: RemoteCounts): boolean {
-  if (!remote) return false;
-  const drop = (r: number, l: number) => r > 0 && (r - l) > 0 && ((r - l) >= 5 || (r - l) >= r * 0.2);
-  return drop(remote.orders, local.orders) || drop(remote.vendorOrders, local.vendorOrders);
-}
+type RemoteCounts = SaveCounts;
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 
@@ -126,7 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(REMOTE_COUNTS_KEY);
-      if (raw) lastRemoteCountsRef.current = JSON.parse(raw) as RemoteCounts;
+      if (raw) lastRemoteCountsRef.current = normaliseCounts(JSON.parse(raw) as Partial<SaveCounts>);
     } catch { /* ignore */ }
   }, []);
 
@@ -237,10 +226,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const doPush = useCallback(async (session: Session) => {
     if (pushTimerRef.current) { clearTimeout(pushTimerRef.current); pushTimerRef.current = null; }
     const current = dataRef.current;
-    const localCounts: RemoteCounts = {
-      orders: (current.orders ?? []).length,
-      vendorOrders: (current.vendorOrders ?? []).length,
-    };
+    const localCounts = appDataCounts(current);
+    // Never upload an empty-looking state when we don't know what the cloud holds
+    // (Phase 1 c84e6fc) — that is exactly how the Aug 6 wipe happened.
+    if (!lastRemoteCountsRef.current && localCounts.orders === 0 && localCounts.vendorOrders === 0) {
+      showToast('Save skipped: nothing loaded yet. Reload the page.', 'error');
+      return;
+    }
     if (lastRemoteCountsRef.current && looksLikeAccidentalWipe(lastRemoteCountsRef.current, localCounts)) {
       const ok = await confirmDestructiveSave(lastRemoteCountsRef.current, localCounts);
       if (!ok) {
@@ -252,6 +244,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await pushAppData(current, session.deviceId);
       pendingLocalRef.current = false;
       rememberRemoteCounts(localCounts);
+      // Automatic restore points (hourly + daily). Fire-and-forget; never blocks saving.
+      const getStr = () => JSON.stringify(current);
+      void maybeSnapshotBackup(getStr, localCounts);
+      void maybeDailyBackup(getStr, localCounts);
     } catch {
       showToast('Save failed — will retry automatically in 30s', 'error');
       if (!pushTimerRef.current) {
@@ -293,10 +289,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dataRef.current = initial;
       dispatch({ type: 'SET_DATA', payload: initial });
       dispatch({ type: 'SET_SYNC_STATUS', payload: 'idle' });
-      rememberRemoteCounts({
-        orders: (initial.orders ?? []).length,
-        vendorOrders: (initial.vendorOrders ?? []).length,
-      });
+      rememberRemoteCounts(appDataCounts(initial));
     } catch {
       dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
     }

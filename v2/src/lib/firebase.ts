@@ -1,7 +1,7 @@
 // ─── Firebase REST API client ────────────────────────────────────────────────
 // Phase 1 uses direct REST calls (no SDK, no API key needed for open RTDB rules)
 
-const RTDB_BASE = 'https://bangle-tracker-default-rtdb.firebaseio.com';
+export const RTDB_BASE = 'https://bangle-tracker-default-rtdb.firebaseio.com';
 
 type FBValue = unknown;
 
