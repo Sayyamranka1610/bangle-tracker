@@ -4394,6 +4394,12 @@ function _sbStatusDots(done,pending){
 }
 
 // ── ORDERS VIEW ────────────────────────────────────────────────────────────────
+// Display order for order lists: latest order date first; same date -> higher order number first.
+// Display only: S.orders / S.vendorOrders and the order numbers are never reordered by this.
+function _newestFirst(a,b){
+  const n=o=>parseInt(String(o.orderId||'').replace(/[^0-9]/g,''),10)||0;
+  return String(b.startDate||'').localeCompare(String(a.startDate||''))||(n(b)-n(a));
+}
 function renderOrdersView(){
   // Preserve search input focus across re-renders (typing shouldn't lose cursor)
   const _sf=document.activeElement;
@@ -4437,7 +4443,7 @@ function renderOrdersView(){
       (o.client||'').toLowerCase().includes(q)||
       (o.designs||[]).some(d=>(d.code||'').toLowerCase().includes(q)||(d.name||'').toLowerCase().includes(q))
     );
-    clientOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    clientOrders.sort(_newestFirst);
     isGlobalSearch=true; // reuse the "flattened, no per-client actions" layout
     sectionIcon='📦';
     sectionName='Archived orders';
@@ -4452,7 +4458,7 @@ function renderOrdersView(){
       (o.designs||[]).some(d=>(d.code||'').toLowerCase().includes(q)||(d.name||'').toLowerCase().includes(q))
     ));
     if(sf)clientOrders=clientOrders.filter(o=>orderAlert(o)===sf);
-    clientOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    clientOrders.sort(_newestFirst);
     sectionIcon='🔍';
     sectionName=`Results for "${S.orderSearchQ}"`;
     sectionMeta=`${clientOrders.length} order${clientOrders.length!==1?'s':''} across all clients`;
@@ -4461,7 +4467,7 @@ function renderOrdersView(){
     const ci=allClientMap[S.selectedClient]||{orders:[],done:0,pending:0};
     clientOrders=[...ci.orders];
     if(sf)clientOrders=clientOrders.filter(o=>orderAlert(o)===sf);
-    clientOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    clientOrders.sort(_newestFirst);
     const totalOrds=ci.orders.length,doneOrds=ci.done,pendingOrds=ci.pending;
     sectionIcon='👤';sectionName=S.selectedClient;
     sectionMeta=`${totalOrds} order${totalOrds!==1?'s':''} · ${pendingOrds} pending · ${doneOrds} completed`;
@@ -5010,7 +5016,7 @@ function _renderDispCustomer(allRows,allVendors){
   const clientRows=allRows.filter(r=>r.client===sel);
   const orderMap={};
   clientRows.forEach(r=>{if(!orderMap[r.orderId])orderMap[r.orderId]={orderId:r.orderId,deliveryDate:r.deliveryDate,rows:[]};orderMap[r.orderId].rows.push(r);});
-  const orders=Object.values(orderMap).sort((a,b)=>a.orderId.localeCompare(b.orderId));
+  const orders=Object.values(orderMap).sort(_newestFirst);
   const mainHtml=orders.length?orders.map(o=>{
     const unass=o.rows.filter(r=>!r.assignedVendor).length;
     return`<div style="background:#fff;border-radius:12px;border:1.5px solid #E4E2F8;margin-bottom:12px;overflow:hidden">
@@ -5065,7 +5071,7 @@ function _renderDispVendor(allRows,allVendors){
   const selRows=sel?(vendorMap[sel]||{rows:[]}).rows:[];
   const orderMap={};
   selRows.forEach(r=>{if(!orderMap[r.orderId])orderMap[r.orderId]={orderId:r.orderId,client:r.client,deliveryDate:r.deliveryDate,rows:[]};orderMap[r.orderId].rows.push(r);});
-  const orders=Object.values(orderMap).sort((a,b)=>a.orderId.localeCompare(b.orderId));
+  const orders=Object.values(orderMap).sort(_newestFirst);
   const selLabel=sel==='__UNASSIGNED__'?'Unassigned rows':sel;
   const mainHtml=orders.length?orders.map(o=>{
     return`<div style="background:#fff;border-radius:12px;border:1.5px solid #E4E2F8;margin-bottom:12px;overflow:hidden">
@@ -6102,7 +6108,7 @@ function showClientDrilldown(client){
     +'<span style="font-size:14px;font-weight:700;color:#3C3489">'+esc(client)+' — '+clientOrders.length+' order'+(clientOrders.length!==1?'s':'')+'</span>'
     +closeBtn+'</div>';
   if(!clientOrders.length){panel.innerHTML=html+'<div style="padding:12px;text-align:center;color:#888;font-size:13px">No orders found.</div>';panel.style.display='block';return;}
-  html+=clientOrders.map(order=>{
+  html+=[...clientOrders].sort(_newestFirst).map(order=>{
     const stageCts=_coOrderStageCounts(order);
     const tot=Object.values(stageCts).reduce((a,b)=>a+b,0);
     const segs=_CO_STAGE_DEFS.map(s=>stageCts[s.k]?'<div style="flex:'+stageCts[s.k]+';background:'+s.bg+';height:100%;min-width:2px" title="'+s.lbl+': '+stageCts[s.k]+'"></div>':'').join('');
@@ -9942,7 +9948,7 @@ function renderVendorOrders(){
       (vo.vendor||'').toLowerCase().includes(q)||
       (vo.designs||[]).some(d=>(d.code||'').toLowerCase().includes(q)||(d.name||'').toLowerCase().includes(q))
     );
-    vendOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    vendOrders.sort(_newestFirst);
     isVGlobal=true;
     vSecIcon='📦';vSecName='Archived vendor orders';
     vSecMeta=`${vendOrders.length} order${vendOrders.length!==1?'s':''} · hidden from active view, still counted in analytics`;
@@ -9955,14 +9961,14 @@ function renderVendorOrders(){
       (vo.designs||[]).some(d=>(d.code||'').toLowerCase().includes(q)||(d.name||'').toLowerCase().includes(q))
     ));
     if(sf)vendOrders=vendOrders.filter(vo=>vendorOrderAlert(vo)===sf);
-    vendOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    vendOrders.sort(_newestFirst);
     vSecIcon='🔍';vSecName=`Results for "${S.vendorSearchQ}"`;
     vSecMeta=`${vendOrders.length} order${vendOrders.length!==1?'s':''} across all vendors`;
   } else {
     const vi=allVendorMap[S.selectedVendor]||{orders:[],done:0,pending:0};
     vendOrders=[...vi.orders];
     if(sf)vendOrders=vendOrders.filter(vo=>vendorOrderAlert(vo)===sf);
-    vendOrders.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
+    vendOrders.sort(_newestFirst);
     vSecIcon='🏭';vSecName=S.selectedVendor;
     vSecMeta=`${vi.orders.length} order${vi.orders.length!==1?'s':''} · ${vi.pending} pending · ${vi.done} completed`;
   }
