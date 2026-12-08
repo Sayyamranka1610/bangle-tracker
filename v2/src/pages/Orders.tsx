@@ -4,11 +4,11 @@ import { useApp } from '../store/AppContext';
 import type { Order, AppData } from '../types';
 import { computeStats, renumberOrders } from '../lib/orderUtils';
 import { orderStatus, resetProductionFields } from '../lib/coStageUtils';
-import { exportOrdersToExcel } from '../lib/exportUtils';
 import { buildAuditLog } from '../lib/auditUtils';
 import { rebuildVocab } from '../lib/vocabUtils';
 import { uid } from '../lib/orderUtils';
 import StatCards from '../components/orders/StatCards';
+import ExportPrintMenus from '../components/orders/ExportPrintMenus';
 import OrderCard from '../components/orders/OrderCard';
 import OrderModal from '../components/orders/OrderModal';
 
@@ -248,12 +248,12 @@ export default function Orders() {
   return (
     <div className="p-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-[#1a1916]">Orders</h1>
           <p className="text-sm text-[#1a1916]/55 mt-0.5">{stats.total} active order{stats.total !== 1 ? 's' : ''}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {saving && <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>}
           {!hasLock && session?.role === 'owner' && (
             <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">Edit lock not held</span>
@@ -261,11 +261,7 @@ export default function Orders() {
           {!canEdit && session?.role !== 'owner' && (
             <span className="text-xs text-[#1a1916]/40 bg-white px-3 py-1.5 rounded-lg">Read-only</span>
           )}
-          <button onClick={() => exportOrdersToExcel(data)}
-            title="Download every active order as an Excel workbook (Summary + Design & Variety Breakdown)"
-            className="flex items-center gap-2 bg-white hover:bg-black/[0.06] border border-black/10 text-[#1a1916]/80 px-3 py-2 rounded-lg text-sm font-medium transition-colors">
-            📤 Export to Excel
-          </button>
+          <ExportPrintMenus data={data} />
           {canEdit && (
             <button onClick={() => setModalOrder(null)}
               className="flex items-center gap-2 bg-[#534AB7] hover:bg-[#6259c8] text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">

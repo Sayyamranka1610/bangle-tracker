@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Export, Print and attached file - preview (picture only)</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f8;margin:0;color:#1f2937;font-size:13px}
+h2{margin:24px 20px 6px;font-size:15px;color:#534AB7}
+.note{margin:0 20px 10px;color:#555}
+.box{margin:0 20px;background:#fff;border:1px solid #d9dbe6;border-radius:10px;max-width:680px}
+.row{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid #f0f0f5}
+.row:last-child{border-bottom:0}
+button{font:inherit;padding:6px 11px;border:1px solid #c7c9e0;background:#fff;border-radius:7px;cursor:pointer}
+.p{background:#534AB7;color:#fff;border-color:#534AB7}
+.sp{flex:1}
+h3{margin:0;padding:11px 14px;border-bottom:1px solid #eee;font-size:14px}
+select{font:inherit;padding:5px;border:1px solid #c7c9e0;border-radius:7px}
+label{display:inline-flex;gap:5px;align-items:center;margin-right:14px}
+.paper{margin:0 20px;background:#fff;border:1px solid #bbb;max-width:520px;padding:18px;box-shadow:0 2px 8px #0002}
+.ph{display:inline-block;width:64px;height:84px;background:#e6e3fb;border:1px solid #AFA9EC;margin-right:6px}
+table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border:1px solid #999;padding:4px 6px;text-align:center}
+</style></head><body>
+
+<h2>1. Buttons at the top of the Orders page</h2>
+<p class="note">Today there is only "Export to Excel".</p>
+<div class="box"><div class="row"><b>Orders</b><span class="sp"></span><button>📥 Export ▾</button><button>🖨️ Print ▾</button><button class="p">+ New order</button></div></div>
+
+<h2>2. The "Export" box</h2>
+<div class="box"><h3>📥 Export</h3>
+<div class="row"><button class="p">📊 Excel - all orders</button><button>📄 CSV - all orders</button></div>
+<div class="row">One client: <select><option>Choose client…</option></select><button>📥 Export this client</button></div>
+</div>
+
+<h2>3. The "Print" box</h2>
+<div class="box"><h3>🖨️ Print</h3>
+<div class="row"><label><input type="checkbox"> Include rate column and order total</label><label><input type="checkbox"> Include special-request notes</label></div>
+<div class="row">Photos: <label><input type="radio" checked> Grouped at the top</label><label><input type="radio"> Next to each design</label></div>
+<div class="row"><button class="p">Print all active orders</button></div>
+<div class="row">One client: <select><option>Choose client…</option></select><button>Print client</button></div>
+<div class="row">One design code: <select><option>Choose code…</option></select><button>Print design</button></div>
+</div>
+
+<h2>4. On each order card</h2>
+<p class="note">Two small buttons on the card, and the attached file inside "Order Details" (45 of your orders have an Excel file attached; today Phase 2 cannot open it).</p>
+<div class="box">
+<div class="row"><b>ORD-014 · Client name</b><span class="sp"></span><button title="Export this order">📥</button><button title="Print this order">🖨️</button></div>
+<div class="row">📎 Attached file: <b>order-sheet.xlsx</b> <button>⬇ Download</button></div>
+</div>
+
+<h2>5. On the Vendors page</h2>
+<p class="note">Each vendor's heading and each vendor order gets an export button (print for vendor / internal copy already exist).</p>
+<div class="box"><div class="row"><b>🏭 Vendor name (3 orders)</b><span class="sp"></span><button>📥 Export vendor</button></div>
+<div class="row">VORD-42<span class="sp"></span><button>📥</button><button>🖨️ Print for vendor</button></div></div>
+
+<h2>6. What the printed page looks like</h2>
+<div class="paper"><div style="border-bottom:2px solid #534AB7;padding-bottom:6px"><b style="color:#3C3489;font-size:16px">Siddhi Bangles Order Details</b><span style="float:right;font-size:11px">Order: ORD-014<br>Printed: today</span></div>
+<p><b>Client:</b> Client name &nbsp; <b>Start:</b> 01 Dec</p>
+<span class="ph"></span><span class="ph"></span><span class="ph"></span>
+<table><tr><th>Design code</th><th>2/2</th><th>2/4</th><th>2/6</th><th>Total</th><th>Unit</th></tr><tr><td>913</td><td>20</td><td>40</td><td>40</td><td><b>100</b></td><td>pairs</td></tr></table></div>
+
+<h2>One thing I plan to leave out</h2>
+<p class="note">The old app's "Include production stages" tick. That stage checklist is no longer used anywhere, so it would only print blank columns.</p>
+<p class="note" style="margin-bottom:30px"><i>Picture only - nothing here works yet.</i></p>
+</body></html>

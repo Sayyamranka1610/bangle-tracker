@@ -7,6 +7,8 @@ import { computeOrderValue, formatMoney } from '../../lib/familyUtils';
 import DesignsTab from './DesignsTab';
 import VendorSummaryTab from './VendorSummaryTab';
 import FollowUpTrail from '../followups/FollowUpTrail';
+import { exportOrdersCSV } from '../../lib/exportUtils';
+import { printOrders } from '../../lib/orderPrintUtils';
 
 type Tab = 'details' | 'designs' | 'vendor';
 
@@ -218,6 +220,15 @@ export default function OrderCard({
         </div>
         <div className="flex-shrink-0 flex flex-col items-end gap-2">
           <div className="flex gap-1">
+            {/* Export / print only read data, so everyone gets them */}
+            <span role="button" tabIndex={0} title="Export this order (CSV)"
+              onClick={e => { e.stopPropagation(); exportOrdersCSV(data, [order], `order_${order.orderId}`); }}
+              onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); exportOrdersCSV(data, [order], `order_${order.orderId}`); } }}
+              className="p-1.5 text-[#1a1916]/40 hover:text-[#1a1916] hover:bg-black/[0.06] rounded-lg text-sm cursor-pointer">📥</span>
+            <span role="button" tabIndex={0} title="Print this order"
+              onClick={e => { e.stopPropagation(); printOrders(data, `Order: ${order.orderId}`, [order], { rate: false, notes: true, photos: 'inline' }); }}
+              onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); printOrders(data, `Order: ${order.orderId}`, [order], { rate: false, notes: true, photos: 'inline' }); } }}
+              className="p-1.5 text-[#1a1916]/40 hover:text-[#1a1916] hover:bg-black/[0.06] rounded-lg text-sm cursor-pointer">🖨️</span>
             {canEdit && !archivedView && (
               <>
                 <button onClick={e => { e.stopPropagation(); onEdit(order); }}
@@ -337,6 +348,17 @@ export default function OrderCard({
                   <p className="text-xs text-[#1a1916]/40">Order ID: <span className="font-mono text-[#1a1916]/60">{order.orderId}</span></p>
                   <p className="text-xs text-[#1a1916]/40">Created: {order.createdAt?.slice(0, 10)}</p>
                 </div>
+              </div>
+            )}
+            {activeTab === 'details' && order.attachedFile && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                📎 Attached file: <b className="break-all">{order.attachedFile.name}</b>
+                {order.attachedFile.data?.startsWith('data:') ? (
+                  <a href={order.attachedFile.data} download={order.attachedFile.name || 'attachment'}
+                    className="px-2.5 py-1 rounded-lg border border-black/15 bg-white hover:bg-black/[0.05] text-xs">⬇ Download</a>
+                ) : (
+                  <span className="text-xs text-amber-700">The file's contents are only on the device that attached it. Attach it again to share it.</span>
+                )}
               </div>
             )}
             {activeTab === 'details' && <FollowUpTrail data={data} kind="co" id={order.id} />}

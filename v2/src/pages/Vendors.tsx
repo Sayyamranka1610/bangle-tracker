@@ -5,6 +5,7 @@ import type { VendorOrder, VendorStatus, AppData, Order } from '../types';
 import { vendorAlert, isVoDone, computeVendorStats, ALERT_CONFIG } from '../lib/vendorUtils';
 import { reconcileReceivedStatus } from '../lib/receiveUtils';
 import { buildAuditLog } from '../lib/auditUtils';
+import { exportVendorCSV } from '../lib/exportUtils';
 import VendorOrderCard from '../components/vendors/VendorOrderCard';
 import VendorModal from '../components/vendors/VendorModal';
 
@@ -378,9 +379,10 @@ They'll be hidden from the active view but kept for analytics. You can restore a
             return (
               <div key={vendorName} className="border border-black/10 rounded-xl overflow-hidden">
                 {/* Vendor section header */}
+                <div className="flex items-center bg-white">
                 <button
                   onClick={() => toggleCollapse(vendorName)}
-                  className="w-full flex items-center justify-between px-4 py-3 bg-white hover:bg-black/5 transition-colors"
+                  className="flex-1 flex items-center justify-between px-4 py-3 hover:bg-black/5 transition-colors"
                 >
                   <div className="flex items-center gap-3">
                     <span className="text-[#1a1916] font-semibold">🏭 {vendorName}</span>
@@ -395,6 +397,9 @@ They'll be hidden from the active view but kept for analytics. You can restore a
                   </div>
                   <span className={`text-[#1a1916]/40 text-xs transition-transform ${isCollapsed ? '' : 'rotate-90'}`}>▶</span>
                 </button>
+                <button onClick={() => exportVendorCSV(orders, `vendor_${vendorName}`)} title="Export the orders listed here for this vendor (CSV)"
+                  className="mx-3 shrink-0 px-2.5 py-1 rounded-lg border border-black/15 text-xs hover:bg-black/[0.05]">📥 Export vendor</button>
+                </div>
 
                 {/* Order cards grid */}
                 {!isCollapsed && (

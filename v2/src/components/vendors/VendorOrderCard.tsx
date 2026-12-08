@@ -8,6 +8,7 @@ import { printVendorOrder } from '../../lib/vendorPrintUtils';
 import { vendorAlert, voRowsProgress, STATUS_PCT, STATUS_LABELS, ALL_STATUSES, ALERT_CONFIG } from '../../lib/vendorUtils';
 import FollowUpTrail from '../followups/FollowUpTrail';
 import { useLightbox } from '../lightboxContext';
+import { exportVendorCSV } from '../../lib/exportUtils';
 import VendorDesignsEditor from './VendorDesignsEditor';
 
 interface Props {
@@ -180,6 +181,8 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
           (adds which customer(s) each pooled row is for) */}
       {(order.designs?.length ?? 0) > 0 && (
         <div className="flex gap-1.5 mb-3">
+          <button onClick={() => exportVendorCSV([order], order.orderId)} title="Export this vendor order (CSV)"
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-xs">📥</button>
           <button
             onClick={() => printVendorOrder(order, { internal: false })}
             className="flex-1 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-[#1a1916]/80 text-xs font-medium transition-colors">

@@ -1,5 +1,7 @@
 import * as XLSX from 'xlsx';
-import type { AppData } from '../types';
+import type { AppData, Order, VendorOrder } from '../types';
+import { csvEncode, downloadCSV } from './csvUtils';
+import { isFlatVendorRow } from './vendorUtils';
 import { orderPct, orderStatus } from './coStageUtils';
 import { catalogRowsOfOrder, type CatalogRow } from './familyUtils';
 
@@ -33,8 +35,8 @@ function sortSizes(keys: string[]): string[] {
   });
 }
 
-export function exportOrdersToExcel(data: AppData): void {
-  const orders = (data.orders ?? []).filter(o => !o.archived);
+export function exportOrdersToExcel(data: AppData, list?: Order[], filePrefix = 'bangle_dashboard'): void {
+  const orders = list ?? (data.orders ?? []).filter(o => !o.archived);
   const wb = XLSX.utils.book_new();
 
   const rowsByOrder = new Map<string, CatalogRow[]>();
@@ -82,5 +84,54 @@ export function exportOrdersToExcel(data: AppData): void {
   ];
   XLSX.utils.book_append_sheet(wb, ws2, 'Design & Variety Breakdown');
 
-  XLSX.writeFile(wb, `bangle_dashboard_${new Date().toISOString().split('T')[0]}.xlsx`);
+  XLSX.writeFile(wb, `${filePrefix}_${new Date().toISOString().split('T')[0]}.xlsx`);
+}
+
+// ─── CSV exports (Phase 1's exportCSV / exportOrderCSV / exportClientCSV) ─────
+
+const today = () => new Date().toISOString().split('T')[0];
+const safeName = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'export';
+
+export function ordersCsvRows(data: AppData, orders: Order[]): (string | number)[][] {
+  const rowsByOrder = orders.map(o => ({ o, rows: catalogRowsOfOrder(data, o) }));
+  const sizeSet = new Set<string>();
+  rowsByOrder.forEach(({ rows }) => rows.forEach(r => Object.entries(r.sizes).forEach(([sz, n]) => { if (Number(n) > 0) sizeSet.add(sz); })));
+  const sizes = sortSizes([...sizeSet]);
+  const out: (string | number)[][] = [['Order ID', 'Client', 'Start Date', 'Priority', 'Status', 'Design Name', 'Design Code', 'Variety', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Note', 'Order Notes']];
+  rowsByOrder.forEach(({ o, rows }) => {
+    const status = orderStatus(o) === 'done' ? 'Completed' : 'Pending';
+    rows.forEach(r => out.push([o.orderId, o.client, o.startDate, o.priority, status, r.name, r.code, r.varName ?? '—',
+      ...sizes.map(sz => Number(r.sizes[sz]) || 0), r.qty, r.unit, r.rate ?? '', r.note ?? '', o.notes ?? '']));
+  });
+  return out;
+}
+
+export function exportOrdersCSV(data: AppData, orders: Order[], label: string): void {
+  downloadCSV(csvEncode(ordersCsvRows(data, orders)), `${safeName(label)}_${today()}.csv`);
+}
+
+export function vendorCsvRows(vos: VendorOrder[]): (string | number)[][] {
+  const sizeSet = new Set<string>();
+  vos.forEach(vo => (vo.designs ?? []).forEach(d => {
+    Object.keys(d.sizes ?? {}).forEach(k => sizeSet.add(k));
+    (d.varieties ?? []).forEach(v => Object.keys(v.sizes ?? {}).forEach(k => sizeSet.add(k)));
+  }));
+  const sizes = sortSizes([...sizeSet]);
+  const out: (string | number)[][] = [['Vendor Order', 'Vendor', 'Order Date', 'Delivery', 'Design Name', 'Design Code', 'Variety', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Received']];
+  vos.forEach(vo => (vo.designs ?? []).forEach(d => {
+    const flat = isFlatVendorRow(d);
+    const rows = flat
+      ? [{ name: '—', sizes: d.sizes ?? {}, unit: d.varieties?.[0]?.unit || d.unit, rate: d.varieties?.[0]?.rate ?? d.rate, received: d.received }]
+      : (d.varieties ?? []).map(v => ({ name: v.name || 'Variety', sizes: v.sizes ?? {}, unit: v.unit || d.unit, rate: v.rate, received: v.received }));
+    rows.forEach(r => {
+      const vals = sizes.map(sz => Number((r.sizes as Record<string, number>)[sz]) || 0);
+      out.push([vo.orderId, vo.vendor, vo.startDate, vo.deliveryDate ?? '', d.name ?? '', d.code ?? '', r.name,
+        ...vals, vals.reduce((a, b) => a + b, 0), r.unit || 'pcs', r.rate ?? '', r.received ? 'Yes' : 'No']);
+    });
+  }));
+  return out;
+}
+
+export function exportVendorCSV(vos: VendorOrder[], label: string): void {
+  downloadCSV(csvEncode(vendorCsvRows(vos)), `${safeName(label)}_${today()}.csv`);
 }
