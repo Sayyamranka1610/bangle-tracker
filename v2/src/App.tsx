@@ -15,6 +15,7 @@ import Pooling from './pages/Pooling';
 import Library from './pages/Library';
 import KarigarHistory from './pages/KarigarHistory';
 import FollowUps from './pages/FollowUps';
+import KarigarTracker from './pages/KarigarTracker';
 import LightboxProvider from './components/Lightbox';
 
 export default function App() {
@@ -36,6 +37,7 @@ export default function App() {
               <Route path="/library"   element={<Library />} />
               <Route path="/karigar-history" element={<KarigarHistory />} />
               <Route path="/followups" element={<FollowUps />} />
+              <Route path="/karigar-tracker" element={<KarigarTracker />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route element={<ProtectedRoute requiredRole="owner" />}>
                 <Route path="/users" element={<Users />} />

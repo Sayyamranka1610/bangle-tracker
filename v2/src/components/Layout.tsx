@@ -9,6 +9,8 @@ import ToastContainer from './ToastContainer';
 import SaveBar from './safety/SaveBar';
 import LockBanner from './safety/LockBanner';
 import { orderStatus } from '../lib/orderUtils';
+import { KarigarSyncProvider, useKarigar } from './karigar/KarigarSync';
+import { isNumUpd, kRows, pipeList, updList } from '../lib/karigarTracker';
 
 // Same order as the current app's tabs; Audit / Follow-ups / Users sit in the header, as there.
 const navItems = [
@@ -23,7 +25,24 @@ const navItems = [
   { to: '/library',   label: 'Library',   icon: '🖼️' },
 ];
 
+// Owner-only tab, with the number of karigar updates waiting (current app's badge).
+function TrackerTab() {
+  const { state } = useApp();
+  const { upd } = useKarigar();
+  const waiting = useMemo(() => updList(upd).filter(isNumUpd).length + pipeList(kRows(state.data), upd).length, [state.data, upd]);
+  return (
+    <NavLink to="/karigar-tracker" className={({ isActive }) => `main-tab ${isActive ? 'active' : ''}`}>
+      🧵 Karigar Tracker
+      {waiting > 0 && <span className="ml-1 rounded-full bg-[#E24B4A] px-1.5 text-[10px] text-white">{waiting}</span>}
+    </NavLink>
+  );
+}
+
 export default function Layout() {
+  return <KarigarSyncProvider><Shell /></KarigarSyncProvider>;
+}
+
+function Shell() {
   const { state, logout, showToast } = useApp();
   const { session, syncStatus, data } = state;
   const navigate = useNavigate();
@@ -78,6 +97,7 @@ export default function Layout() {
               {item.icon} {item.label}
             </NavLink>
           ))}
+          {isOwner && <TrackerTab />}
         </nav>
 
         <main className="page-main">

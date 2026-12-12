@@ -91,6 +91,11 @@ export interface VendorPipelineFields {
 // ─── Variety (sub-design per code) ───────────────────────────────────────────
 
 export interface DesignVariety extends VendorPipelineFields {
+  // Karigar Tracker: quantity the karigar says is made, its log, queue order and date.
+  kgDone?: number;
+  kgLog?: KarigarLog[];
+  kgSeq?: number;
+  kgDue?: string;
   id: string;
   name: string;
   sizes: Record<string, number>;  // e.g. { "2/2": 50, "2/4": 100 }
@@ -196,8 +201,15 @@ export type VendorStatus =
   | 'dispatched'
   | 'delivered';
 
+export interface KarigarLog { id: string; n: number; at: number; ap: number; by: string; via: string; vb: string }
+
 export interface VendorDesign {
   id: string;
+  // Karigar Tracker: quantity the karigar says is made, its log, queue order and date.
+  kgDone?: number;
+  kgLog?: KarigarLog[];
+  kgSeq?: number;
+  kgDue?: string;
   name?: string;
   code?: string;
   sizesLocked?: boolean;
@@ -311,6 +323,8 @@ export interface VendorOrder {
 // ─── Top-level appData stored at /appData in Firebase ────────────────────────
 
 export interface AppData {
+  /** Karigar Tracker: what each karigar last said on the phone. */
+  kgMeta?: { said: Record<string, { at: number; text: string; by: string }> };
   orders?: Order[];
   vendorOrders?: VendorOrder[];
   invLedger?: LedgerEntry[];

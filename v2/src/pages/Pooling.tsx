@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import type { AppData, Priority, VendorOrder, VendorOrderType, VendorStatus } from '../types';
 import {
@@ -347,7 +348,9 @@ export default function Pooling() {
 
   const [mode, setMode] = useState<PoolMode>('karigar');
   const [multiOnly, setMultiOnly] = useState(false);
-  const [search, setSearch] = useState('');
+  // Set when arriving from Karigar Tracker's "Pooling mein banao".
+  const handoff = useLocation().state as { search?: string; vendor?: string } | null;
+  const [search, setSearch] = useState(handoff?.search ?? '');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [extrasByKey, setExtrasByKey] = useState<Record<string, Extras>>({});
   const [unitChoiceByKey, setUnitChoiceByKey] = useState<Record<string, string>>({});
@@ -362,7 +365,7 @@ export default function Pooling() {
   const [saving, setSaving] = useState(false);
 
   // Vendor order form
-  const [vendor, setVendor] = useState('');
+  const [vendor, setVendor] = useState(handoff?.vendor ?? '');
   const [start, setStart] = useState(todayISO());
   const [delivery, setDelivery] = useState('');
   const [priority, setPriority] = useState<Priority>('normal');

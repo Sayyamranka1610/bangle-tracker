@@ -185,9 +185,11 @@ export default function OrderCard({
   return (
     <div id={`oc-${order.id}`} className={`order-card al-${status} !mb-0`}>
       {/* ── Card header ── */}
-      <button
+      <div
+        role="button" tabIndex={0} aria-expanded={expanded}
         onClick={() => setExpanded(e => !e)}
-        className="order-header w-full text-left"
+        onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setExpanded(x => !x); } }}
+        className="order-header w-full text-left cursor-pointer"
       >
         <div className={`oh-icon ${status === 'pending' ? 'oh-icon-late' : 'oh-icon-done'}`}>●</div>
         <div className="flex-1 min-w-0">
@@ -259,7 +261,7 @@ export default function OrderCard({
             <span className={`text-[#1a1916]/40 text-xs transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
           </div>
         </div>
-      </button>
+      </div>
 
       <div className="pbar-wrap"><div className="pbar-fill" style={{ width: `${pct}%` }} /></div>
 

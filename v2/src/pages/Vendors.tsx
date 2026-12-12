@@ -3,7 +3,7 @@ import { addMasterEntry } from '../lib/mastersUtils';
 import { uid } from '../lib/orderUtils';
 import { duplicateVendorOrder } from '../lib/vendorUtils';
 import { useState, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import type { VendorOrder, VendorStatus, AppData, Order } from '../types';
 import { vendorAlert, isVoDone, computeVendorStats, ALERT_CONFIG } from '../lib/vendorUtils';
@@ -44,7 +44,8 @@ export default function Vendors() {
   // infrastructure, since a vendor-order ID search already narrows to
   // exactly one card.
   const [searchParams] = useSearchParams();
-  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const handoff = useLocation().state as { search?: string } | null;
+  const [search, setSearch] = useState(() => handoff?.search ?? searchParams.get('q') ?? '');
   const [modalOrder, setModalOrder]   = useState<VendorOrder | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<VendorOrder | null>(null);
   const [printVendor, setPrintVendor] = useState<{ name: string; orders: VendorOrder[] } | null>(null);
