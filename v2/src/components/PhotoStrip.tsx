@@ -20,7 +20,7 @@ export default function PhotoStrip({ images, viewAll, label, canEdit, onAdd, onR
   const lightbox = useLightbox();
   const gallery = (viewAll ?? images).filter(g => photoSrc(g, true));
   return (
-    <div className="flex items-start gap-2 flex-wrap min-w-[100px]">
+    <div className={`flex items-start gap-2 flex-wrap ${canEdit && images.length ? 'min-w-[156px]' : 'min-w-[100px]'}`}>
       {images.map((img, i) => {
         const src = photoSrc(img);
         const caption = (img.name || '').replace(/\.(jpe?g|png|webp)$/i, '') || label || '';

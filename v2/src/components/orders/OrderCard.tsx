@@ -372,7 +372,8 @@ export default function OrderCard({
                 onDesignChange={handleDesignChange}
                 onAddDesign={handleAddDesign}
                 onRemoveDesign={handleRemoveDesign}
-              />
+              onDesigns={designs => onUpdate({ ...order, designs })}
+                />
             )}
 
             {/* ── Vendor Summary tab ── */}

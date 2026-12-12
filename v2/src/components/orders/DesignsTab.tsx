@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import type { AppData, Order, EmbeddedDesign, DesignVariety, DesignImage, VendorOrder, VendorPipelineFields } from '../../types';
 import { DEFAULT_SIZES } from '../../lib/designUtils';
 import { qtyTab } from '../../lib/qtyTab';
+import { uid } from '../../lib/orderUtils';
+import { makeStageFresh } from '../../lib/designUtils';
+import { addSizeTo, deleteSizeFrom, groupByName, groupSizeKeys, sizeColumnTotal } from '../../lib/sizeColumns';
 import { dedupedVendorsOfType, setPipeVendor, setKarigarVendor, setPlatingVendor, toggleReceived, toggleVarietyDone, setHold, clearHold } from '../../lib/coStageUtils';
 import { lineCode } from '../../lib/lineCode';
 import { isSingleRow, patchSingleRow, setSingleRowSize, singleRow, singleRowDone, singleRowSizes } from '../../lib/singleRow';
@@ -21,6 +24,8 @@ interface Props {
   onDesignChange: (designIndex: number, design: EmbeddedDesign) => void;
   onAddDesign: () => void;
   onRemoveDesign: (designIndex: number) => void;
+  /** Replace all designs at once (rename a group, add a code, add/remove a size). */
+  onDesigns: (designs: EmbeddedDesign[]) => void;
 }
 
 // Compact Pipe/Karigar/Plating assignment cell — mirrors Phase 1's _coVendorCells
@@ -80,7 +85,7 @@ function VendorCell({
   );
 }
 
-export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units, vendorOrders, onDesignChange, onAddDesign, onRemoveDesign }: Props) {
+export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units, vendorOrders, onDesignChange, onAddDesign, onRemoveDesign, onDesigns }: Props) {
   const pipeVendors = dedupedVendorsOfType(vendorOrders, 'pipe');
   const karigarVendors = dedupedVendorsOfType(vendorOrders, 'karigar');
   const platingVendors = dedupedVendorsOfType(vendorOrders, 'plating');
@@ -112,10 +117,38 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
     }
   }
 
+  // Renaming the heading renames every code under it.
   function commitName(di: number, value: string) {
-    const d = order.designs[di];
-    onDesignChange(di, { ...d, name: value });
+    const old = order.designs[di];
+    const ids = new Set((old.name ?? '').trim() ? order.designs.filter(d => d.name === old.name).map(d => d.id) : [old.id]);
+    onDesigns(order.designs.map(d => ids.has(d.id) ? { ...d, name: value } : d));
     setEditingName(null);
+  }
+
+  function addCode(name: string, sizes: string[]) {
+    const keys = sizes.length ? sizes : DEFAULT_SIZES;
+    onDesigns([...order.designs, {
+      id: uid(), name, code: '', sizes: Object.fromEntries(keys.map(s => [s, 0])),
+      sizesLocked: false, images: [], varieties: [], unit: 'pcs', stages: makeStageFresh(),
+    }]);
+  }
+
+  function addSize(designs: EmbeddedDesign[]) {
+    const size = prompt('Type the size to add (e.g. 2/2, 2/12, 2/14).\nEvery code in this group gets it with quantity 0.')?.trim();
+    if (!size) return;
+    if (groupSizeKeys(designs).includes(size)) { alert(`Size "${size}" already exists in this group.`); return; }
+    onDesigns(addSizeTo(order.designs, new Set(designs.map(d => d.id)), size));
+  }
+
+  function deleteSize(designs: EmbeddedDesign[], size: string) {
+    const total = sizeColumnTotal(designs, size);
+    if (total > 0 && !confirm(`Column ${size} has ${total} entered in it.\n\nDelete the column and those quantities?`)) return;
+    onDesigns(deleteSizeFrom(order.designs, new Set(designs.map(d => d.id)), size));
+  }
+
+  function removeDesignAsk(di: number) {
+    const d = order.designs[di];
+    if (confirm(`Remove "${d.code || d.name || 'this design'}" and its quantities from this order?`)) onRemoveDesign(di);
   }
 
   function commitCode(di: number, value: string) {
@@ -138,7 +171,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
       return { ...v, sizes };
     });
     // Recompute aggregate sizes
-    const szKeys = Object.keys(varieties[0]?.sizes ?? {});
+    const szKeys = [...new Set(varieties.flatMap(v => Object.keys(v.sizes ?? {})))];
     const aggSizes: Record<string, number> = {};
     szKeys.forEach(sz => { aggSizes[sz] = varieties.reduce((a, v) => a + (Number(v.sizes[sz]) || 0), 0); });
     onDesignChange(di, { ...d, varieties, sizes: aggSizes });
@@ -191,130 +224,68 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
     onDesignChange(di, { ...d, varieties, sizes });
   }
 
-  function handleAddDesign() {
-    onAddDesign();
-  }
+  // One row of a design (a design has one row unless it is an older multi-line one).
+  function designRows(design: EmbeddedDesign, di: number, sizeKeys: string[]) {
+    const varieties = design.varieties ?? [];
+    const isFlatRow = isSingleRow(design);
+    const rows = isFlatRow ? [singleRow(design)] : varieties;
+    const sizesOf = (v: DesignVariety) => (isFlatRow ? singleRowSizes(design) : v.sizes) ?? {};
+    const designPhotos = design.images ?? [];
 
-  return (
-    <div className="space-y-5">
-      {order.designs.map((design, di) => {
-        const varieties = design.varieties ?? [];
-        const sizeKeys = design.sizes ? Object.keys(design.sizes) : DEFAULT_SIZES;
-        // A design with no real varieties is one row backed by the design itself
-        // (lib/singleRow.ts). Karigar History records it with varietyName=''.
-        const isFlatRow = isSingleRow(design);
-        const rows = isFlatRow ? [singleRow(design)] : varieties;
-        const sizesOf = (v: DesignVariety) => (isFlatRow ? singleRowSizes(design) : v.sizes) ?? {};
+    const out = rows.map((v, vi) => {
+      const total = sizeKeys.reduce((a, sz) => a + (Number(sizesOf(v)[sz]) || 0), 0);
+      const done = isFlatRow ? singleRowDone(design) : !!v.done;
+      const code = lineCode(design, isFlatRow ? null : v);
+      const linePhotos = (isFlatRow ? design.varieties?.[0]?.images : v.images) ?? [];
 
-        return (
-          <div key={design.id} className="design-name-group !mb-0">
-            {/* Design header */}
-            <div className="design-name-group-head">
-              {/* Name */}
-              {canEdit && editingName?.di === di ? (
-                <input autoFocus value={editingName.value}
-                  onChange={e => setEditingName({ di, value: e.target.value })}
-                  onBlur={() => commitName(di, editingName.value)}
-                  onKeyDown={e => e.key === 'Enter' && commitName(di, editingName.value)}
-                  className="flex-1 bg-black/[0.06] border border-[#534AB7] rounded px-2 py-1 text-[#1a1916] text-sm focus:outline-none"
-                  list={`dnames-${di}`} />
+      return (
+        <tr key={`${design.id}-${v.id}`} className={v.onHold ? 'border-l-4 border-l-amber-400' : done ? 'border-l-4 border-l-green-500' : ''}>
+          <td>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {canEdit && editingCode?.di === di && vi === 0 ? (
+                <>
+                  <input autoFocus value={editingCode.value} list={`dcodes-${di}`}
+                    onChange={e => setEditingCode({ di, value: e.target.value })}
+                    onBlur={() => commitCode(di, editingCode.value)}
+                    onKeyDown={e => e.key === 'Enter' && commitCode(di, editingCode.value)}
+                    className="w-24 bg-white border border-[#534AB7] rounded px-2 py-1 text-xs focus:outline-none" />
+                  <datalist id={`dcodes-${di}`}>{dcodes.map(c => <option key={c} value={c} />)}</datalist>
+                </>
               ) : (
-                <span
-                  className={`flex-1 text-base font-extrabold ${canEdit ? 'cursor-pointer' : ''}`}
-                  onClick={() => canEdit && setEditingName({ di, value: design.name })}
-                >
-                  {design.name || '(unnamed)'}
+                <span className={`font-mono font-semibold text-[#3C3489] ${canEdit ? 'cursor-pointer' : ''}`}
+                  title={canEdit ? 'Click to change the design code' : undefined}
+                  onClick={() => canEdit && setEditingCode({ di, value: design.code ?? '' })}>
+                  {code && code !== design.name ? code : design.code || (canEdit ? 'Add code' : '—')}
                 </span>
               )}
-              <datalist id={`dnames-${di}`}>{dnames.map(n => <option key={n} value={n} />)}</datalist>
-
-              {/* Code */}
-              {canEdit && editingCode?.di === di ? (
-                <input autoFocus value={editingCode.value}
-                  onChange={e => setEditingCode({ di, value: e.target.value })}
-                  onBlur={() => commitCode(di, editingCode.value)}
-                  onKeyDown={e => e.key === 'Enter' && commitCode(di, editingCode.value)}
-                  className="w-24 bg-black/[0.06] border border-[#534AB7] rounded px-2 py-1 text-[#1a1916] text-xs focus:outline-none"
-                  list={`dcodes-${di}`} />
-              ) : (
-                <span
-                  className={`text-xs font-mono font-semibold rounded-full bg-white/15 px-2.5 py-0.5 ${canEdit ? 'cursor-pointer' : ''}`}
-                  onClick={() => canEdit && setEditingCode({ di, value: design.code ?? '' })}
-                >
-                  {design.code || (canEdit ? 'Add code' : '—')}
-                </span>
+              {canEdit && vi === 0 && order.designs.length > 1 && (
+                <button onClick={() => removeDesignAsk(di)} title="Remove this code"
+                  className="text-[#1a1916]/30 hover:text-red-700">✕</button>
               )}
-              <datalist id={`dcodes-${di}`}>{dcodes.map(c => <option key={c} value={c} />)}</datalist>
-
-              {canEdit && order.designs.length > 1 && (
-                <button onClick={() => onRemoveDesign(di)}
-                  className="text-xs text-white bg-white/15 rounded-md px-2 py-0.5 hover:bg-red-600/70 ml-auto">Remove</button>
+              {v.onHold && (
+                <button onClick={() => canEdit && handleToggleHold(di, vi)}
+                  title={`⏸ On hold — ${v.holdReason || '(no reason given)'}. Click to edit or take off hold.`}
+                  className="text-[9px] font-bold bg-amber-400/15 text-amber-700 border border-amber-400/40 rounded-full px-2 py-0.5 whitespace-nowrap max-w-[140px] truncate">
+                  ⏸ On hold — {v.holdReason || '(no reason given)'}
+                </button>
               )}
             </div>
-
-            {/* Design-level photos */}
-            <div className="px-4 py-2 border-b border-black/[0.07]">
-              <PhotoStrip
-                label={design.code || design.name}
-                images={design.images ?? []}
-                viewAll={[...(design.images ?? []), ...(design.varieties ?? []).flatMap(v => v.images ?? [])]}
-                canEdit={canEdit}
+          </td>
+          <td>
+            {vi === 0 && !isFlatRow && (
+              <PhotoStrip label={design.code || design.name} images={designPhotos} canEdit={canEdit}
+                onAdd={() => setPicker({ di, vi: null })} onRemove={i => removeImage(di, null, i)} />
+            )}
+            {isFlatRow ? (
+              // design photos first, then any kept on the row itself
+              <PhotoStrip label={code} images={[...designPhotos, ...linePhotos]} canEdit={canEdit}
                 onAdd={() => setPicker({ di, vi: null })}
-                onRemove={i => removeImage(di, null, i)}
-              />
-            </div>
-
-            {/* Size grid */}
-            <div className="variety-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
-              <table className="variety-table !text-xs">
-                <thead>
-                  <tr className="border-b border-black/10">
-                    <th className="text-left pr-3 py-1.5 text-[#1a1916]/55 font-normal">Code</th>
-                    <th className="text-left px-2 py-1.5 text-[#1a1916]/40 font-normal">Photo</th>
-                    {sizeKeys.map(sz => (
-                      <th key={sz} className="text-center px-2 py-1.5 text-[#1a1916]/55 font-normal">{sz}</th>
-                    ))}
-                    <th className="text-center pl-2 py-1.5 text-[#534AB7] font-normal">Total</th>
-                    <th className="text-center px-1 py-1.5 text-[#1a1916]/40 font-normal">Unit</th>
-                    <th className="text-center px-1 py-1.5 text-[#1a1916]/40 font-normal" title="Rate per unit — used to total up the order value">Rate (₹)</th>
-                    <th className="text-center px-2 py-1.5 text-[#1a1916]/40 font-normal">Pipe</th>
-                    <th className="text-center px-2 py-1.5 text-[#1a1916]/40 font-normal">Karigar</th>
-                    <th className="text-center px-2 py-1.5 text-[#1a1916]/40 font-normal">Plating</th>
-                    <th className="text-center px-1 py-1.5 text-[#1a1916]/40 font-normal" title="Special request for this row">Note</th>
-                    <th className="text-center px-1 py-1.5 text-[#1a1916]/40 font-normal" title="Pause production on this row">Hold</th>
-                    <th className="text-center px-1 py-1.5 text-[#1a1916]/40 font-normal">Done</th>
-                    {canEdit && <th className="w-6" />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((v, vi) => {
-                    const total = sizeKeys.reduce((a, sz) => a + (Number(sizesOf(v)[sz]) || 0), 0);
-                    const done = isFlatRow ? singleRowDone(design) : !!v.done;
-                    const code = lineCode(design, isFlatRow ? null : v);
-
-                    return (
-                      <tr key={v.id} className={`border-b border-black/[0.07] ${v.onHold ? 'border-l-4 border-l-amber-400' : done ? 'border-l-4 border-l-green-500' : ''}`}>
-                        <td className="pr-3 py-1.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono font-semibold text-[#3C3489]">{code}</span>
-                            {v.onHold && (
-                              <button onClick={() => canEdit && handleToggleHold(di, vi)}
-                                title={`⏸ On hold — ${v.holdReason || '(no reason given)'}. Click to edit or take off hold.`}
-                                className="text-[9px] font-bold bg-amber-400/15 text-amber-700 border border-amber-400/40 rounded-full px-2 py-0.5 whitespace-nowrap max-w-[140px] truncate">
-                                ⏸ On hold — {v.holdReason || '(no reason given)'}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <PhotoStrip
-                            label={code}
-                            images={(isFlatRow ? design.varieties?.[0]?.images : v.images) ?? []}
-                            canEdit={canEdit && !isFlatRow}
-                            onAdd={() => setPicker({ di, vi })}
-                            onRemove={i => removeImage(di, vi, i)}
-                          />
-                        </td>
+                onRemove={i => i < designPhotos.length ? removeImage(di, null, i) : removeImage(di, 0, i - designPhotos.length)} />
+            ) : (
+              <PhotoStrip label={code} images={linePhotos} canEdit={canEdit}
+                onAdd={() => setPicker({ di, vi })} onRemove={i => removeImage(di, vi, i)} />
+            )}
+          </td>
                         {sizeKeys.map(sz => (
                           <td key={sz} className="text-center px-1 py-1.5">
                             {canEdit ? (
@@ -406,21 +377,23 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                             }`}
                           >✓</button>
                         </td>
-                        {canEdit && (
-                          <td className="pl-1 py-1.5">
-                            {!isFlatRow && varieties.length > 1 && (
-                              <button onClick={() => removeVariety(di, vi)}
-                                className="text-[#1a1916]/30 hover:text-red-700 transition-colors">×</button>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                  {/* Special-request note editor — opens under the row it belongs to */}
-                  {noteEdit?.di === di && (
-                    <tr className="bg-amber-400/5">
-                      <td colSpan={99} className="px-3 py-2">
+          {canEdit && (
+            <td>
+              {!isFlatRow && varieties.length > 1 && (
+                <button onClick={() => removeVariety(di, vi)} title="Remove line"
+                  className="text-[#1a1916]/30 hover:text-red-700">×</button>
+              )}
+            </td>
+          )}
+        </tr>
+      );
+    });
+
+    return [
+      ...out,
+      noteEdit?.di === di ? (
+        <tr key={`${design.id}-note`} className="bg-amber-400/5">
+          <td colSpan={99} className="px-3 py-2">
                         <div className="flex items-start gap-2">
                           <span className="text-amber-700 text-xs pt-1.5">📌</span>
                           <div className="flex-1">
@@ -456,31 +429,101 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                         </div>
                       </td>
                     </tr>
-                  )}
-                  {/* Totals row */}
+      ) : null,
+    ];
+  }
+
+  return (
+    <div className="space-y-5">
+      {groupByName(order.designs).map(group => {
+        const designs = group.items.map(x => x.d);
+        const first = group.items[0].di;
+        const sizeKeys = groupSizeKeys(designs);
+        const cols = sizeKeys.length ? sizeKeys : DEFAULT_SIZES;
+        const sizeTotal = (sz: string) => designs.reduce((a, d) => {
+          if (isSingleRow(d)) return a + (Number(singleRowSizes(d)[sz]) || 0);
+          return a + (d.varieties ?? []).reduce((b, v) => b + (Number(v.sizes?.[sz]) || 0), 0);
+        }, 0);
+        const groupTotal = cols.reduce((a, sz) => a + sizeTotal(sz), 0);
+
+        return (
+          <div key={group.key} className="design-name-group !mb-0">
+            <div className="design-name-group-head">
+              {canEdit && editingName?.di === first ? (
+                <>
+                  <input autoFocus value={editingName.value} list={`dnames-${first}`}
+                    onChange={e => setEditingName({ di: first, value: e.target.value })}
+                    onBlur={() => commitName(first, editingName.value)}
+                    onKeyDown={e => e.key === 'Enter' && commitName(first, editingName.value)}
+                    className="flex-1 border border-[#534AB7] rounded px-2 py-1 text-sm focus:outline-none" />
+                  <datalist id={`dnames-${first}`}>{dnames.map(n => <option key={n} value={n} />)}</datalist>
+                </>
+              ) : (
+                <span className={`flex-1 text-base font-extrabold ${canEdit ? 'cursor-pointer' : ''}`}
+                  onClick={() => canEdit && setEditingName({ di: first, value: group.name })}>
+                  {group.name || '(unnamed)'}
+                </span>
+              )}
+              <span className="text-[11px] font-semibold rounded-full bg-white/15 px-2.5 py-0.5">
+                {designs.length} code{designs.length === 1 ? '' : 's'} · {groupTotal}
+              </span>
+            </div>
+
+            <div className="variety-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
+              <table className="variety-table !text-xs">
+                <thead>
+                  <tr>
+                    <th>Design code</th>
+                    <th>Photo</th>
+                    {cols.map(sz => (
+                      <th key={sz} className="sz-head">
+                        {sz}
+                        {canEdit && (
+                          <button onClick={() => deleteSize(designs, sz)} title="Delete this size column from all codes in this group"
+                            className="block mx-auto text-[10px] text-white/70 hover:text-white hover:bg-red-700/60 rounded px-1">✕ del</button>
+                        )}
+                      </th>
+                    ))}
+                    <th>Total</th>
+                    <th>Unit</th>
+                    <th title="Rate per unit — used to total up the order value">Rate (₹)</th>
+                    <th>Pipe</th>
+                    <th>Karigar</th>
+                    <th>Plating</th>
+                    <th title="Special request for this row">Note</th>
+                    <th title="Pause production on this row">Hold</th>
+                    <th>Done</th>
+                    {canEdit && <th />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.items.map(({ d, di }) => designRows(d, di, cols))}
                   <tr className="grp-total">
                     <td className="grp-label">Group total</td>
                     <td />
-                    {sizeKeys.map(sz => {
-                      const t = rows.reduce((a, v) => a + (Number(sizesOf(v)[sz]) || 0), 0);
-                      return <td key={sz} className="text-center px-2 py-1.5 font-semibold text-[#1a1916]">{t}</td>;
-                    })}
-                    <td className="grand-total">
-                      {rows.reduce((a, v) => a + sizeKeys.reduce((b, sz) => b + (Number(sizesOf(v)[sz]) || 0), 0), 0)}
-                    </td>
-                    <td /><td /><td /><td /><td /><td /><td />
+                    {cols.map(sz => <td key={sz}>{sizeTotal(sz)}</td>)}
+                    <td className="grand-total">{groupTotal}</td>
+                    <td /><td /><td /><td /><td /><td /><td /><td />
                     {canEdit && <td />}
                   </tr>
                 </tbody>
               </table>
-
             </div>
+
+            {canEdit && (
+              <div className="flex flex-wrap justify-between gap-2 px-3 py-2 border-t border-[#F1EFE8] bg-white">
+                <button onClick={() => addCode(group.name, cols)}
+                  className="text-xs px-2.5 py-1 rounded-md border border-[#D0CCF5] bg-[#F7F6FF] text-[#534AB7] font-medium">+ Add design code</button>
+                <button onClick={() => addSize(designs)}
+                  className="text-xs px-2.5 py-1 rounded-md border border-[#D0CCF5] bg-[#F7F6FF] text-[#534AB7] font-medium">+ Add size</button>
+              </div>
+            )}
           </div>
         );
       })}
 
       {canEdit && (
-        <button onClick={handleAddDesign}
+        <button onClick={onAddDesign}
           className="w-full py-2 border border-dashed border-black/20 rounded-xl text-[#1a1916]/55 hover:text-[#1a1916] hover:border-black/30 text-sm transition-colors">
           + Add design
         </button>
