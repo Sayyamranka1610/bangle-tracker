@@ -4,6 +4,7 @@ import { useApp } from '../store/AppContext';
 import { computeFollowUps } from '../lib/followUpUtils';
 import ToastContainer from './ToastContainer';
 import SaveBar from './safety/SaveBar';
+import LockBanner from './safety/LockBanner';
 import { orderStatus } from '../lib/orderUtils';
 
 // Same order as the current app's tabs; Audit / Follow-ups / Users sit in the header, as there.
@@ -27,18 +28,13 @@ export default function Layout() {
   const followUpCount = useMemo(() => computeFollowUps(data).items.length, [data]);
 
   const isOwner = session?.role === 'owner';
-  const isReadOnly = session && !isOwner;
 
   const live = (data.orders ?? []).filter(o => !o.archived);
   const done = live.filter(o => orderStatus(o) === 'done').length;
 
   return (
     <div className="min-h-screen bg-[#f4f3ef] text-[#1a1916] text-[13px]">
-      {isReadOnly && (
-        <div className="bg-red-600/90 text-white text-xs text-center py-1 font-medium">
-          READ-ONLY MODE — You can view everything but cannot make changes
-        </div>
-      )}
+      <LockBanner />
 
       <div className="max-w-[1400px] mx-auto p-2 md:p-4">
         <div className="header-band">

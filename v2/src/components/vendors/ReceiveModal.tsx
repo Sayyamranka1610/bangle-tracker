@@ -16,7 +16,7 @@ import { familyOf } from '../../lib/familyUtils';
 export default function ReceiveModal({ vo, onClose }: { vo: VendorOrder; onClose: () => void }) {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const designs = useMemo(() => receivableDesigns(vo), [vo]);
   const [designId, setDesignId] = useState(designs[0]?.id ?? '');

@@ -11,7 +11,7 @@ const BATCH = 4;
 export default function UploadAssignModal({ onClose }: { onClose: () => void }) {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   // Fixed list for this sitting, so rows don't jump around while assigning.
   const [slots] = useState<PhotoSlot[]>(() => photoSlots(data.orders ?? []));

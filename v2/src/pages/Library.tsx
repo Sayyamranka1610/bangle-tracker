@@ -18,7 +18,7 @@ import UploadAssignModal from '../components/library/UploadAssignModal';
 export default function Library() {
   const lightbox = useLightbox();
   const { state, showToast } = useApp();
-  const canEdit = state.session?.role === 'owner' && state.hasLock;
+  const canEdit = !!state.session && state.hasLock;
 
   const [loading, setLoading] = useState(true);
   const [entries, setEntries] = useState<LibEntry[]>([]);

@@ -13,7 +13,7 @@ import { buildAuditLog } from '../../lib/auditUtils';
 export default function FamiliesTab() {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());

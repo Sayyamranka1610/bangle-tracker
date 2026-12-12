@@ -27,7 +27,7 @@ export default function Vendors() {
   const { data, session, hasLock } = state;
 
   const vendorOrders: VendorOrder[] = useMemo(() => data.vendorOrders ?? [], [data.vendorOrders]);
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   // Same controls as Phase 1: Pipe/Karigar/Plating tabs, All/Pending/Completed
   // chips, and an Active ⇄ Archived switch (archived orders never mix into the
@@ -292,7 +292,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
         </div>
         <div className="flex items-center gap-3">
           {saving && <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>}
-          {!hasLock && session?.role === 'owner' && (
+          {!hasLock && !!session && (
             <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">
               Edit lock not held — read only
             </span>

@@ -19,7 +19,7 @@ export default function Orders() {
 
   const allOrders: Order[] = useMemo(() => data.orders ?? [], [data.orders]);
   const vendorOrders = data.vendorOrders ?? [];
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const [viewMode, setViewMode]       = useState<'active' | 'archived'>('active');
   const [statusFilter, setStatusFilter] = useState<'' | 'pending' | 'done'>('');
@@ -256,10 +256,10 @@ export default function Orders() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {saving && <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>}
-          {!hasLock && session?.role === 'owner' && (
+          {!hasLock && !!session && (
             <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">Edit lock not held</span>
           )}
-          {!canEdit && session?.role !== 'owner' && (
+          {session?.viewOnly && (
             <span className="text-xs text-[#1a1916]/40 bg-white px-3 py-1.5 rounded-lg">Read-only</span>
           )}
           <ExportPrintMenus data={data} />

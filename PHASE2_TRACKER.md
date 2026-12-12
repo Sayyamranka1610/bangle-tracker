@@ -300,3 +300,6 @@ Fixed same day: link button on unlinked vendor rows; Audit page owner-only.
 - Owner: screens that already exist in the current app may be copied without a preview.
 - Look copied from `bangle_v19.html` at owner request: header band, top menu (sidebar removed), stat cards, client list, order cards, table colours (rules copied into `v2/src/index.css`). Not yet restyled: Dashboard, Analytics, Masters, Library, Pooling, Design view internals.
 - Vendor print: options window (vendor/internal, photo placement, rate), per-vendor print of the orders listed, photos. Fixed order print + vendor print + Design view lightbox choosing the device-only marker over the cloud photo.
+
+- **Edit lock fixed (critical):** v2 wrote `editLock` as `{deviceId,username,at}`, the current app as `{user,deviceId,lockedAt,heartbeat}`; each treated the other as expired, so both could edit at once. v2 now uses the current app's record, expiry, request/grant/take-over, ownership re-check before each save, release on sign-out/tab close. Members can edit, as in the current app. Tested with a stand-in database (no live writes).
+- Group 1 done. Next: group 2 (order entry), group 3 (reports/top bar), group 4.

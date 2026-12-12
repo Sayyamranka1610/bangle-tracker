@@ -358,10 +358,20 @@ export interface FollowUpLogEntry {
 
 // ─── Edit lock ───────────────────────────────────────────────────────────────
 
+// Shared with the current app (bangle_v19.html) — do not change the shape.
 export interface EditLock {
+  user: string;
   deviceId: string;
-  username: string;
-  at: number;
+  lockedAt: string;
+  heartbeat: string;
+}
+
+export interface AccessRequest {
+  fromDevice: string;
+  fromUser: string;
+  toDevice: string;
+  requestedAt: string;
+  status: 'pending';
 }
 
 // ─── Auth session ─────────────────────────────────────────────────────────────
@@ -371,4 +381,6 @@ export interface Session {
   role: Role;
   token: string;
   deviceId: string;
+  /** Dev preview only: never takes the edit lock. */
+  viewOnly?: boolean;
 }

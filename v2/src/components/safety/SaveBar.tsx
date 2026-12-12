@@ -18,7 +18,7 @@ function savedText(state: { saveState: string; lastSavedAt: number | null }, now
 export default function SaveBar() {
   const { state, undo, redo, saveNow, replaceAppData, showToast } = useApp();
   const isOwner = state.session?.role === 'owner';
-  const canEdit = isOwner && state.hasLock;
+  const canEdit = state.hasLock;
   const [now, setNow] = useState(() => Date.now());
   const [showHistory, setShowHistory] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
@@ -86,7 +86,7 @@ export default function SaveBar() {
         )}
         <span className="flex-1" />
         <button className={btn} onClick={doBackup} disabled={!loaded}>⬇ Backup file</button>
-        {canEdit && <button className={btn} onClick={() => fileInput.current?.click()}>⬆ Restore file</button>}
+        {isOwner && canEdit && <button className={btn} onClick={() => fileInput.current?.click()}>⬆ Restore file</button>}
         {isOwner && <button className={btn} onClick={() => setShowHistory(true)}>🕘 Version History</button>}
         {isOwner && <button className={btn} onClick={() => setShowHealth(true)}>🩺 Data Health</button>}
         {isOwner && (

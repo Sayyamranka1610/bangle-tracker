@@ -343,7 +343,7 @@ function PoolCard({
 export default function Pooling() {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const [mode, setMode] = useState<PoolMode>('karigar');
   const [multiOnly, setMultiOnly] = useState(false);

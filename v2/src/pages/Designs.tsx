@@ -9,7 +9,7 @@ export default function Designs() {
   const { data, session, hasLock } = state;
 
   const orders: Order[] = useMemo(() => data.orders ?? [], [data.orders]);
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
@@ -88,7 +88,7 @@ export default function Designs() {
         {saving && (
           <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>
         )}
-        {!hasLock && session?.role === 'owner' && (
+        {!hasLock && !!session && (
           <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">
             Edit lock not held — read only
           </span>

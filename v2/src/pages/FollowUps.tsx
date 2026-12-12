@@ -33,7 +33,7 @@ export default function FollowUps() {
   const navigate = useNavigate();
   // Every write in Phase 2 requires the edit lock (stricter than Phase 1's
   // per-role gating) — same canEdit convention as every other page.
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const { items } = useMemo(() => computeFollowUps(data), [data]);
   const [sevFilter, setSevFilter] = useState<SevFilter>('all');

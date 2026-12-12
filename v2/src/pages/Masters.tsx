@@ -25,7 +25,7 @@ const VENDOR_TYPE_OPTS: { value: VendorOrderType; label: string }[] = [
 export default function Masters() {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
-  const canEdit = session?.role === 'owner' && hasLock;
+  const canEdit = !!session && hasLock;
 
   const [tab, setTab] = useState<Tab>('clients');
 

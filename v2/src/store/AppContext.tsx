@@ -1,11 +1,10 @@
 import { createContext, useContext, useReducer, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { db, PATHS, fetchAppData, pushAppData, listenAppData } from '../lib/firebase';
-import type { AppData, Session, EditLock } from '../types';
+import type { AppData, Session } from '../types';
+import { useEditLock, type EditLockControls } from './useEditLock';
 import DestructiveSaveModal from '../components/DestructiveSaveModal';
 import { appDataCounts, normaliseCounts, looksLikeAccidentalWipe, maybeSnapshotBackup, maybeDailyBackup, forceSnapshot, type SaveCounts } from '../lib/backupUtils';
 
-const LOCK_EXPIRE_MS = 5 * 60 * 1000;
-const HEARTBEAT_MS = 60 * 1000;
 const PUSH_DEBOUNCE_MS = 2000; // matches Phase 1 fbSchedulePush
 const REMOTE_COUNTS_KEY = 'bt_last_remote_counts_v2';
 
@@ -77,6 +76,7 @@ type RemoteCounts = SaveCounts;
 
 interface AppContextValue {
   state: AppState;
+  lock: EditLockControls;
   dispatch: React.Dispatch<Action>;
   login: (username: string, password: string) => Promise<boolean>;
   devLogin: () => void;
@@ -110,13 +110,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Restore session from sessionStorage on load
     const raw = sessionStorage.getItem('bt_auth_v2');
     if (raw) {
-      try { return { ...initialState, session: JSON.parse(raw) as Session }; }
+      try {
+        const session = JSON.parse(raw) as Session;
+        if (session.username === 'dev-preview') session.viewOnly = true; // never takes the live lock
+        return { ...initialState, session };
+      }
       catch { /* ignore */ }
     }
     return initialState;
   });
 
-  const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stopListenRef = useRef<(() => void) | null>(null);
 
   // Always-current copy of appData — pushes read this, not React state, so a
@@ -204,7 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Dev-only: skip real login so the app can be clicked through locally without
-  // credentials. Read-only ('worker') so it never takes the production edit lock.
+  // credentials. viewOnly, so it never takes the production edit lock.
   const devLogin = useCallback(() => {
     const deviceId = sessionStorage.getItem('bt_did_v2') ?? (() => {
       const id = crypto.randomUUID();
@@ -213,7 +216,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })();
     const session: Session = {
       username: 'dev-preview',
-      role: 'worker',
+      role: 'member',
+      viewOnly: true,
       token: crypto.randomUUID(),
       deviceId,
     };
@@ -227,26 +231,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_HAS_LOCK', payload: false });
   }, []);
 
-  // ── Edit lock ──
+  // ── Edit lock (same rules and record as the current app) ──
 
-  const acquireLock = useCallback(async (session: Session) => {
-    const lock = await db.get<EditLock>(PATHS.editLock);
-    const now = Date.now();
-    if (lock && lock.deviceId !== session.deviceId && now - lock.at < LOCK_EXPIRE_MS) {
-      return false; // locked by someone else
-    }
-    await db.set(PATHS.editLock, { deviceId: session.deviceId, username: session.username, at: now });
-    dispatch({ type: 'SET_HAS_LOCK', payload: true });
-    return true;
-  }, []);
-
-  const heartbeat = useCallback(async (_session: Session) => {
-    try {
-      await db.update(PATHS.editLock, { at: Date.now() });
-    } catch {
-      dispatch({ type: 'SET_HAS_LOCK', payload: false });
-    }
-  }, []);
+  const setHasLock = useCallback((v: boolean) => dispatch({ type: 'SET_HAS_LOCK', payload: v }), []);
+  const beforeGain = useCallback(async () => {
+    if (pendingLocalRef.current) return;
+    const { data } = await fetchAppData<AppData>();
+    if (!data) return;
+    dataRef.current = data;
+    resetHistory();
+    dispatch({ type: 'SET_DATA', payload: data });
+    rememberRemoteCounts(appDataCounts(data));
+  }, [resetHistory, rememberRemoteCounts]);
+  const onLoseLock = useCallback(() => {
+    if (pushTimerRef.current) { clearTimeout(pushTimerRef.current); pushTimerRef.current = null; }
+    const hadUnsaved = pendingLocalRef.current;
+    pendingLocalRef.current = false;
+    resetHistory();
+    if (hadUnsaved) showToast('Your last change was not saved — someone else is editing now', 'error');
+    // show what is really in the cloud
+    void fetchAppData<AppData>().then(({ data }) => {
+      if (!data) return;
+      dataRef.current = data;
+      dispatch({ type: 'SET_DATA', payload: data });
+      dispatch({ type: 'SET_SAVE_STATE', payload: 'saved', savedAt: Date.now() });
+    }).catch(() => {});
+  }, [resetHistory, showToast]);
+  const { controls: lock, stillMine } = useEditLock({
+    session: state.session, setHasLock, beforeGain, onLose: onLoseLock, notify: showToast,
+  });
 
   // ── appData push (mirrors Phase 1 fbPush) ─────────────────────────────────
 
@@ -268,6 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     }
+    if (!(await stillMine(session))) return false;
     try {
       await pushAppData(current, session.deviceId);
       pendingLocalRef.current = false;
@@ -286,7 +300,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return false;
     }
-  }, [showToast, rememberRemoteCounts, confirmDestructiveSave]);
+  }, [showToast, rememberRemoteCounts, confirmDestructiveSave, stillMine]);
 
   const saveAppData = useCallback(async (patch: Partial<AppData>, opts?: { immediate?: boolean }) => {
     if (!state.session) return;
@@ -370,15 +384,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
     }
 
-    // Step 2 — Edit lock (owners only)
-    if (session.role === 'owner') {
-      acquireLock(session).then(got => {
-        if (!got) showToast('Another session is editing. You can view but not save.', 'info');
-      });
-      heartbeatRef.current = setInterval(() => heartbeat(session), HEARTBEAT_MS);
-    }
-
-    // Step 3 — SSE listener for real-time updates from other devices
+    // Step 2 — SSE listener for real-time updates from other devices
     const stop = listenAppData<AppData>((remoteData, _savedAt, device) => {
       if (device === session.deviceId) return;      // our own update echoed back — ignore
       if (pendingLocalRef.current) return;           // protect unpushed local edits
@@ -392,15 +398,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
     });
     stopListenRef.current = stop;
-  }, [acquireLock, heartbeat, showToast, rememberRemoteCounts]);
+  }, [rememberRemoteCounts, resetHistory]);
 
   const stopSync = useCallback(() => {
     stopListenRef.current?.();
     stopListenRef.current = null;
-    if (heartbeatRef.current) {
-      clearInterval(heartbeatRef.current);
-      heartbeatRef.current = null;
-    }
   }, []);
 
   // ── Lifecycle ──
@@ -415,7 +417,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <AppContext.Provider value={{ state, dispatch, login, devLogin, logout, showToast, saveAppData, undo, redo, saveNow, replaceAppData }}>
+    <AppContext.Provider value={{ state, lock, dispatch, login, devLogin, logout, showToast, saveAppData, undo, redo, saveNow, replaceAppData }}>
       {children}
       {state.destructiveConfirm && (
         <DestructiveSaveModal
