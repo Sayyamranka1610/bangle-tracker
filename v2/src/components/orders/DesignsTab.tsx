@@ -207,9 +207,9 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
         const sizesOf = (v: DesignVariety) => (isFlatRow ? singleRowSizes(design) : v.sizes) ?? {};
 
         return (
-          <div key={design.id} className="border border-black/10 rounded-xl overflow-hidden">
+          <div key={design.id} className="design-name-group !mb-0">
             {/* Design header */}
-            <div className="flex items-center gap-3 px-4 py-2.5 bg-white border-b border-black/10">
+            <div className="design-name-group-head">
               {/* Name */}
               {canEdit && editingName?.di === di ? (
                 <input autoFocus value={editingName.value}
@@ -220,7 +220,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                   list={`dnames-${di}`} />
               ) : (
                 <span
-                  className={`flex-1 text-[#1a1916] font-semibold ${canEdit ? 'cursor-pointer hover:text-[#534AB7]' : ''}`}
+                  className={`flex-1 text-base font-extrabold ${canEdit ? 'cursor-pointer' : ''}`}
                   onClick={() => canEdit && setEditingName({ di, value: design.name })}
                 >
                   {design.name || '(unnamed)'}
@@ -238,7 +238,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                   list={`dcodes-${di}`} />
               ) : (
                 <span
-                  className={`text-xs text-[#1a1916]/55 font-mono ${canEdit ? 'cursor-pointer hover:text-[#1a1916]/80' : ''}`}
+                  className={`text-xs font-mono font-semibold rounded-full bg-white/15 px-2.5 py-0.5 ${canEdit ? 'cursor-pointer' : ''}`}
                   onClick={() => canEdit && setEditingCode({ di, value: design.code ?? '' })}
                 >
                   {design.code || (canEdit ? 'Add code' : '—')}
@@ -248,7 +248,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
 
               {canEdit && order.designs.length > 1 && (
                 <button onClick={() => onRemoveDesign(di)}
-                  className="text-xs text-red-700 hover:text-red-700 transition-colors ml-auto">Remove</button>
+                  className="text-xs text-white bg-white/15 rounded-md px-2 py-0.5 hover:bg-red-600/70 ml-auto">Remove</button>
               )}
             </div>
 
@@ -265,8 +265,8 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
             </div>
 
             {/* Size grid */}
-            <div className="p-4 overflow-x-auto">
-              <table className="w-full text-xs">
+            <div className="variety-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
+              <table className="variety-table !text-xs">
                 <thead>
                   <tr className="border-b border-black/10">
                     <th className="text-left pr-3 py-1.5 text-[#1a1916]/55 font-normal">Code</th>
@@ -329,7 +329,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                             )}
                           </td>
                         ))}
-                        <td className="text-center pl-2 py-1.5 font-semibold text-[#534AB7]">{total}</td>
+                        <td className="total-col">{total}</td>
                         <td className="px-1 py-1.5">
                           {canEdit ? (
                             <select
@@ -458,14 +458,14 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                     </tr>
                   )}
                   {/* Totals row */}
-                  <tr className="border-t border-black/10">
-                    <td className="pr-3 py-1.5 text-[#1a1916]/40 text-xs">Total</td>
+                  <tr className="grp-total">
+                    <td className="grp-label">Group total</td>
                     <td />
                     {sizeKeys.map(sz => {
                       const t = rows.reduce((a, v) => a + (Number(sizesOf(v)[sz]) || 0), 0);
                       return <td key={sz} className="text-center px-2 py-1.5 font-semibold text-[#1a1916]">{t}</td>;
                     })}
-                    <td className="text-center pl-2 py-1.5 font-bold text-[#534AB7]">
+                    <td className="grand-total">
                       {rows.reduce((a, v) => a + sizeKeys.reduce((b, sz) => b + (Number(sizesOf(v)[sz]) || 0), 0), 0)}
                     </td>
                     <td /><td /><td /><td /><td /><td /><td />

@@ -5,7 +5,8 @@ import ReceiveModal from './ReceiveModal';
 import VendorWhoModal from './VendorWhoModal';
 import { receivableDesigns } from '../../lib/receiveUtils';
 import { voQty } from '../../lib/vendorWhoUtils';
-import { printVendorOrder } from '../../lib/vendorPrintUtils';
+import VendorPrintModal from './VendorPrintModal';
+import { vendorPdfName } from '../../lib/vendorSend';
 import { vendorAlert, voRowsProgress, STATUS_PCT, STATUS_LABELS, ALL_STATUSES, ALERT_CONFIG } from '../../lib/vendorUtils';
 import FollowUpTrail from '../followups/FollowUpTrail';
 import PhotoStrip from '../PhotoStrip';
@@ -44,6 +45,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
   const [showDesigns, setShowDesigns] = useState(false);
   const [whoDesignId, setWhoDesignId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [printing, setPrinting] = useState<'vendor' | 'internal' | null>(null);
   const pooledCount = receivableDesigns(order).length;
   const alert = vendorAlert(order);
   const pct   = STATUS_PCT[order.status];
@@ -188,19 +190,21 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
           <button onClick={() => exportVendorCSV([order], order.orderId)} title="Export this vendor order (CSV)"
             className="px-3 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-xs">📥</button>
           <button
-            onClick={() => printVendorOrder(order, { internal: false })}
+            onClick={() => setPrinting('vendor')}
             className="flex-1 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-[#1a1916]/80 text-xs font-medium transition-colors">
             🖨️ Print for vendor
           </button>
           {pooledCount > 0 && (
             <button
-              onClick={() => printVendorOrder(order, { internal: true })}
+              onClick={() => setPrinting('internal')}
               className="flex-1 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-[#1a1916]/80 text-xs font-medium transition-colors">
               🏠 Print internal copy
             </button>
           )}
         </div>
       )}
+
+      {printing && <VendorPrintModal orders={[order]} title={vendorPdfName(order)} internalDefault={printing === 'internal'} onClose={() => setPrinting(null)} />}
 
       {(order.designs?.length ?? 0) > 0 && (
         <button onClick={() => setSending(true)}

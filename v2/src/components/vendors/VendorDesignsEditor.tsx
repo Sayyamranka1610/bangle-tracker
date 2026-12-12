@@ -88,7 +88,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
       {designs.length === 0 && <p className="text-xs text-[#1a1916]/40 text-center py-3">No designs yet.</p>}
       {designs.length > 0 && (
         <div className="overflow-x-auto border border-black/10 rounded-lg">
-          <table className="w-full text-xs">
+          <table className="variety-table !text-xs">
             <thead>
               <tr className="bg-[#fafaff] text-[#1a1916]/55">
                 <th className="text-left px-2 py-1.5 font-medium min-w-[110px]">Design code</th>

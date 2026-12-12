@@ -284,37 +284,27 @@ export default function Orders() {
           {canEdit ? 'No orders yet — click "New Order" to create one.' : 'No orders yet.'}
         </div>
       ) : (
-        <div className="flex flex-col md:flex-row gap-5">
-          {/* ── Client sidebar — full-width and height-capped above the main
-              panel on mobile (a fixed 224px column left almost no room for
-              anything else on a real phone width, confirmed in-browser);
-              reverts to the original fixed-width side column at md+. ── */}
-          <div className="w-full md:w-56 md:shrink-0 border border-black/10 rounded-xl overflow-hidden self-start">
-            <div className="px-3 py-2 text-xs font-semibold text-[#1a1916]/55 uppercase tracking-wider bg-white border-b border-black/10">
-              Clients ({clientNames.length})
-            </div>
-            <div className="max-h-56 md:max-h-[70vh] overflow-y-auto">
-              {clientNames.map(name => {
-                const cd = clientMap.get(name)!;
-                const active = !isGlobalSearch && viewMode === 'active' && name === effectiveClient;
-                return (
-                  <button key={name} onClick={() => selectClient(name)}
-                    className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 border-b border-black/[0.07] transition-colors ${
-                      active ? 'bg-[#534AB7]/20 text-[#1a1916]' : 'text-[#1a1916]/70 hover:bg-black/5 hover:text-[#1a1916]'
-                    }`}>
-                    <span className="truncate">👤 {name}</span>
-                    <span className="flex items-center gap-1 text-[10px] shrink-0">
-                      {cd.done > 0 && <span className="text-green-700 font-semibold">{cd.done}●</span>}
-                      {cd.pending > 0 && <span className="text-red-700 font-semibold">{cd.pending}●</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="orders-split">
+          {/* ── Client list (copied from the current app) ── */}
+          <div className="orders-sidebar">
+            <div className="orders-sidebar-hd">Clients ({clientNames.length})</div>
+            {clientNames.map(name => {
+              const cd = clientMap.get(name)!;
+              const active = !isGlobalSearch && viewMode === 'active' && name === effectiveClient;
+              return (
+                <div key={name} onClick={() => selectClient(name)} className={`orders-sb-item ${active ? 'active' : ''}`}>
+                  <span className="orders-sb-name">👤 {name}</span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+                    {cd.done > 0 && <span className="text-[#22C55E]">{cd.done}●</span>}
+                    {cd.pending > 0 && <span className="text-[#E24B4A]">{cd.pending}●</span>}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           {/* ── Main panel ── */}
-          <div className="flex-1 min-w-0">
+          <div className="orders-main-wrap">
             {/* Top bar */}
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <input value={search} onChange={e => setSearch(e.target.value)}
@@ -342,9 +332,11 @@ export default function Orders() {
 
             {/* Section header */}
             {sectionTitle && (
-              <div className="mb-3">
-                <p className="text-[#1a1916] font-semibold">{sectionTitle}</p>
-                <p className="text-xs text-[#1a1916]/55">{sectionMeta}</p>
+              <div className="orders-section-hd !static rounded-xl mb-2.5">
+                <div className="min-w-0">
+                  <div className="orders-section-name">{sectionTitle}</div>
+                  <div className="orders-section-meta">{sectionMeta}</div>
+                </div>
               </div>
             )}
 

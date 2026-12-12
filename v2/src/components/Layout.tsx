@@ -1,144 +1,84 @@
-import { useMemo, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useMemo } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { computeFollowUps } from '../lib/followUpUtils';
 import ToastContainer from './ToastContainer';
 import SaveBar from './safety/SaveBar';
+import { orderStatus } from '../lib/orderUtils';
 
+// Same order as the current app's tabs; Audit / Follow-ups / Users sit in the header, as there.
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: '📊' },
-  { to: '/orders',    label: 'Orders',    icon: '📋' },
-  { to: '/designs',   label: 'Designs',   icon: '🎨' },
-  { to: '/vendors',   label: 'Vendors',   icon: '🏭' },
-  { to: '/masters',   label: 'Masters',   icon: '📋' },
   { to: '/pooling',   label: 'Pooling',   icon: '🧲' },
   { to: '/karigar-history', label: 'Karigar History', icon: '💡' },
-  { to: '/followups', label: 'Kya Bola?', icon: '💬' },
-  { to: '/library',   label: 'Library',   icon: '🖼️' },
+  { to: '/orders',    label: 'Customer Orders', icon: '📦' },
+  { to: '/designs',   label: 'Design view', icon: '🎨' },
   { to: '/analytics', label: 'Analytics', icon: '📊' },
-  { to: '/audit',     label: 'Audit',     icon: '🔍' },
-  { to: '/users',     label: 'Users',     icon: '👤' },
+  { to: '/vendors',   label: 'Vendor Orders', icon: '🏭' },
+  { to: '/masters',   label: 'Masters',   icon: '📋' },
+  { to: '/library',   label: 'Library',   icon: '🖼️' },
 ];
 
 export default function Layout() {
   const { state, logout } = useApp();
   const { session, syncStatus, data } = state;
-  const location = useLocation();
+  const navigate = useNavigate();
 
   const followUpCount = useMemo(() => computeFollowUps(data).items.length, [data]);
 
-  const isReadOnly = session && session.role !== 'owner';
+  const isOwner = session?.role === 'owner';
+  const isReadOnly = session && !isOwner;
 
-  // Mobile sidebar: the full desktop nav (icons + labels + sign-out footer)
-  // used to render at a fixed width regardless of viewport, which on a real
-  // phone (≤768px) squeezed every page's content into a sliver and made
-  // stat cards overlap each other — confirmed in-browser at 375px. Below
-  // `md`, the sidebar is now off-canvas by default, opened with a hamburger
-  // button, and auto-closes on navigation (so tapping a nav link doesn't
-  // leave the menu covering the page it just opened).
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  // Reset-on-navigation, done during render (not an effect) — React's own
-  // documented pattern for "adjust state when something changes" (state,
-  // not a ref, so it stays compatible with the React Compiler's stricter
-  // rules here) — avoids an extra render-effect-render round trip for
-  // something this simple.
-  const [prevPath, setPrevPath] = useState(location.pathname);
-  if (prevPath !== location.pathname) {
-    setPrevPath(location.pathname);
-    if (mobileNavOpen) setMobileNavOpen(false);
-  }
+  const live = (data.orders ?? []).filter(o => !o.archived);
+  const done = live.filter(o => orderStatus(o) === 'done').length;
 
   return (
-    <div className="flex h-screen bg-[#f4f3ef] text-[#1a1916] overflow-hidden">
+    <div className="min-h-screen bg-[#f4f3ef] text-[#1a1916] text-[13px]">
       {isReadOnly && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-red-600/90 text-white text-xs text-center py-1 font-medium">
+        <div className="bg-red-600/90 text-white text-xs text-center py-1 font-medium">
           READ-ONLY MODE — You can view everything but cannot make changes
         </div>
       )}
 
-      {/* Mobile top bar — hamburger only, hidden at md+ where the sidebar is always visible */}
-      <div className={`md:hidden fixed left-0 right-0 z-40 flex items-center gap-3 bg-[#1a1750] text-white border-b border-white/10 px-3 py-2.5 ${isReadOnly ? 'top-6' : 'top-0'}`}>
-        <button
-          onClick={() => setMobileNavOpen(v => !v)}
-          aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'}
-          className="text-white/80 hover:text-white text-xl leading-none p-1 -ml-1"
-        >
-          {mobileNavOpen ? '✕' : '☰'}
-        </button>
-        <span className="font-bold text-sm text-[#a89fff]">Bangle Tracker</span>
-        {followUpCount > 0 && (
-          <span className="ml-auto text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5 min-w-[18px] text-center">
-            {followUpCount}
-          </span>
-        )}
-      </div>
-
-      {/* Backdrop — mobile only, closes the menu on tap outside it */}
-      {mobileNavOpen && (
-        <div className="md:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setMobileNavOpen(false)} />
-      )}
-
-      {/* Sidebar — static in the flex layout at md+; off-canvas drawer below it */}
-      <aside className={`w-64 md:w-56 flex-shrink-0 bg-[#1a1750] text-white flex flex-col fixed md:static inset-y-0 left-0 z-50 transition-transform duration-200 ${
-        mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-      }`}>
-        <div className="px-4 py-5 border-b border-white/10">
-          <p className="text-xs text-white/50 uppercase tracking-wider">Siddhi Bangles</p>
-          <h1 className="font-bold text-lg text-[#a89fff]">Bangle Tracker</h1>
-          {syncStatus === 'error' && (
-            <span className="text-xs text-red-400">⚠ Offline</span>
-          )}
-          {syncStatus === 'syncing' && (
-            <span className="text-xs text-yellow-300 animate-pulse">⟳ Syncing…</span>
-          )}
+      <div className="max-w-[1400px] mx-auto p-2 md:p-4">
+        <div className="header-band">
+          <div className="flex items-center gap-3">
+            <img src="/bangle-logo.jpg" alt="" className="w-11 h-11 rounded-[10px] object-cover" />
+            <div>
+              <h1>Siddhi Bangle Tracker</h1>
+              <p>
+                {live.length} orders · {live.length - done} pending · {done} completed · {session?.username} ({session?.role})
+                {syncStatus === 'error' && ' · ⚠ Offline'}
+                {syncStatus === 'syncing' && ' · ⟳ Syncing…'}
+              </p>
+            </div>
+          </div>
+          <div className="header-actions">
+            {isOwner && <button onClick={() => navigate('/audit')}>📋 Audit log</button>}
+            <button onClick={() => navigate('/followups')}>
+              🔔 Follow-ups
+              {followUpCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-[#E53935] px-1 text-[10px] font-bold">{followUpCount}</span>
+              )}
+            </button>
+            {isOwner && <button onClick={() => navigate('/users')}>👤 Users</button>}
+            <button onClick={logout}>Sign out</button>
+          </div>
         </div>
 
-        <nav className="flex-1 py-4 space-y-1 px-2 overflow-y-auto">
-          {navItems.map(item => {
-            if ((item.to === '/users' || item.to === '/audit') && session?.role !== 'owner') return null;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                    isActive
-                      ? 'bg-[#534AB7] text-white font-medium'
-                      : 'text-white/70 hover:bg-white/5 hover:text-white'
-                  }`
-                }
-              >
-                <span>{item.icon}</span>
-                {item.label}
-                {item.to === '/followups' && followUpCount > 0 && (
-                  <span className="ml-auto text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5 min-w-[18px] text-center">
-                    {followUpCount}
-                  </span>
-                )}
-              </NavLink>
-            );
-          })}
+        <nav className="main-tabs">
+          {navItems.map(item => (
+            <NavLink key={item.to} to={item.to} className={({ isActive }) => `main-tab ${isActive ? 'active' : ''}`}>
+              {item.icon} {item.label}
+            </NavLink>
+          ))}
         </nav>
 
-        <div className="px-4 py-4 border-t border-white/10">
-          <p className="text-xs text-white/50 mb-1 truncate">{session?.username}</p>
-          <p className="text-xs text-[#a89fff] mb-3 capitalize">{session?.role}</p>
-          <button
-            onClick={logout}
-            className="w-full text-xs text-white/50 hover:text-white py-1 rounded hover:bg-white/5 transition-colors"
-          >
-            Sign out
-          </button>
-        </div>
-      </aside>
-
-      {/* Main content — top padding clears the fixed mobile hamburger bar
-          (and the fixed read-only banner above it, when both are present);
-          neither is fixed/overlapping at md+, so no padding is needed there. */}
-      <main className={`flex-1 overflow-auto ${isReadOnly ? 'pt-[68px] md:pt-6' : 'pt-11 md:pt-0'}`}>
-        <SaveBar />
-        <Outlet />
-      </main>
+        <main className="page-main">
+          <SaveBar />
+          <Outlet />
+        </main>
+      </div>
 
       <ToastContainer />
     </div>

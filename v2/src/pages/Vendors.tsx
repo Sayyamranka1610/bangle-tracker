@@ -6,6 +6,7 @@ import { vendorAlert, isVoDone, computeVendorStats, ALERT_CONFIG } from '../lib/
 import { reconcileReceivedStatus } from '../lib/receiveUtils';
 import { buildAuditLog } from '../lib/auditUtils';
 import { exportVendorCSV } from '../lib/exportUtils';
+import VendorPrintModal from '../components/vendors/VendorPrintModal';
 import VendorOrderCard from '../components/vendors/VendorOrderCard';
 import VendorModal from '../components/vendors/VendorModal';
 import { newestFirst } from '../lib/orderSort';
@@ -42,6 +43,7 @@ export default function Vendors() {
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
   const [modalOrder, setModalOrder]   = useState<VendorOrder | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<VendorOrder | null>(null);
+  const [printVendor, setPrintVendor] = useState<{ name: string; orders: VendorOrder[] } | null>(null);
   const [saving, setSaving]           = useState(false);
   const [collapsed, setCollapsed]     = useState<Set<string>>(new Set());
 
@@ -316,11 +318,11 @@ They'll be hidden from the active view but kept for analytics. You can restore a
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        {statCards.map(card => (
-          <div key={card.label} className={`bg-white border rounded-xl p-4 ${card.border}`}>
-            <p className="text-2xl font-bold" style={{ color: card.color }}>{card.value}</p>
-            <p className="text-xs text-[#1a1916]/60 mt-1">{card.label}</p>
+      <div className="stats" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+        {statCards.map((card, i) => (
+          <div key={card.label} className={`stat-card ${['stat-total', 'stat-late', 'stat-ontrack', 'stat-archived'][i]}`}>
+            <div className="stat-val">{card.value}</div>
+            <div className="stat-lbl">{card.label}</div>
           </div>
         ))}
       </div>
@@ -373,6 +375,8 @@ They'll be hidden from the active view but kept for analytics. You can restore a
         )}
       </div>
 
+      {printVendor && <VendorPrintModal orders={printVendor.orders} title={`Vendor: ${printVendor.name}`} onClose={() => setPrintVendor(null)} />}
+
       {/* Vendor groups */}
       {filtered.length === 0 ? (
         <div className="text-center py-16 text-[#1a1916]/40">
@@ -387,16 +391,16 @@ They'll be hidden from the active view but kept for analytics. You can restore a
             const lateCount = orders.filter(o => vendorAlert(o) === 'late').length;
 
             return (
-              <div key={vendorName} className="border border-black/10 rounded-xl overflow-hidden">
+              <div key={vendorName} className="client-section !mb-0">
                 {/* Vendor section header */}
-                <div className="flex items-center bg-white">
+                <div className="flex items-center bg-gradient-to-br from-[#534AB7] to-[#3C3489] text-white">
                 <button
                   onClick={() => toggleCollapse(vendorName)}
-                  className="flex-1 flex items-center justify-between px-4 py-3 hover:bg-black/5 transition-colors"
+                  className="flex-1 flex items-center justify-between px-4 py-3 hover:bg-white/10 transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-[#1a1916] font-semibold">🏭 {vendorName}</span>
-                    <span className="text-xs text-[#1a1916]/55">
+                    <span className="font-semibold">🏭 {vendorName}</span>
+                    <span className="text-xs text-[#C4BFEE]">
                       {orders.length} order{orders.length !== 1 ? 's' : ''}
                     </span>
                     {lateCount > 0 && (
@@ -405,10 +409,12 @@ They'll be hidden from the active view but kept for analytics. You can restore a
                       </span>
                     )}
                   </div>
-                  <span className={`text-[#1a1916]/40 text-xs transition-transform ${isCollapsed ? '' : 'rotate-90'}`}>▶</span>
+                  <span className={`text-[#C4BFEE] text-xs transition-transform ${isCollapsed ? '' : 'rotate-90'}`}>▶</span>
                 </button>
                 <button onClick={() => exportVendorCSV(orders, `vendor_${vendorName}`)} title="Export the orders listed here for this vendor (CSV)"
-                  className="mx-3 shrink-0 px-2.5 py-1 rounded-lg border border-black/15 text-xs hover:bg-black/[0.05]">📥 Export vendor</button>
+                  className="mr-2 shrink-0 px-2.5 py-1 rounded-lg border border-white/30 bg-white/15 text-xs">📥 Export vendor</button>
+                <button onClick={() => setPrintVendor({ name: vendorName, orders })} title="Print the orders listed here for this vendor"
+                  className="mr-3 shrink-0 px-2.5 py-1 rounded-lg border border-white/30 bg-white/15 text-xs">🖨️ Print vendor</button>
                 </div>
 
                 {/* Order cards grid */}

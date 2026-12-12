@@ -294,3 +294,9 @@ Fixed same day: link button on unlinked vendor rows; Audit page owner-only.
 
 **Still missing:** request / take over / grant edit access; per-vendor and per-vendor-order export + print; photos in vendor PDF; duplicate vendor order; vendor Excel template + import; add size / delete size column / "add design code" under a name in customer orders (and grouping by name); unit bulk fixer; analytics export/print/qty-by-size/overdue list; global filter bar; share, install app, logo, login username list; import offered inside the New Vendor Order window; phone stat cards.
 **Unverified:** pooled-sibling prompt, save-failure warning, statement top summary, stock-aware shortfall, stage labels on headers.
+
+## Look + group 1 (2026-12-12)
+
+- Owner: screens that already exist in the current app may be copied without a preview.
+- Look copied from `bangle_v19.html` at owner request: header band, top menu (sidebar removed), stat cards, client list, order cards, table colours (rules copied into `v2/src/index.css`). Not yet restyled: Dashboard, Analytics, Masters, Library, Pooling, Design view internals.
+- Vendor print: options window (vendor/internal, photo placement, rate), per-vendor print of the orders listed, photos. Fixed order print + vendor print + Design view lightbox choosing the device-only marker over the cloud photo.

@@ -6,7 +6,7 @@ import SizeTable from './SizeTable';
 import StagePanel from './StagePanel';
 import { useLightbox } from '../lightboxContext';
 import DevicePhotoTile from '../DevicePhotoTile';
-import { isDeviceOnly } from '../../lib/photoUtils';
+import { isDeviceOnly, photoSrc } from '../../lib/photoUtils';
 
 interface Props {
   code: string;
@@ -56,7 +56,7 @@ export default function DesignGroupCard({ code, entries, canEdit, onStageUpdate 
             src={thumbnail}
             alt={code}
             title="Click to enlarge"
-            onClick={() => lightbox.open(allImages.map(i => i.hqData || i.data))}
+            onClick={() => lightbox.open(allImages.map(i => photoSrc(i, true)))}
             className="w-10 h-10 rounded object-cover flex-shrink-0 cursor-zoom-in"
           />
         )}
@@ -158,7 +158,7 @@ export default function DesignGroupCard({ code, entries, canEdit, onStageUpdate 
                           src={img.data}
                           alt={img.name ?? `Image ${ii + 1}`}
                           title="Click to enlarge"
-                          onClick={() => lightbox.open(allImages.map(i => i.hqData || i.data), ii)}
+                          onClick={() => lightbox.open(allImages.map(i => photoSrc(i, true)), ii)}
                           className="h-20 w-20 object-cover rounded flex-shrink-0 border border-black/10 cursor-zoom-in"
                         />
                       ))}

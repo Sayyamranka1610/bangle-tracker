@@ -1,3 +1,4 @@
+import { photoSrc } from './photoUtils';
 import type { AppData, Order } from '../types';
 import { catalogRowsOfOrder, computeOrderValue, formatMoney, type CatalogRow } from './familyUtils';
 import { sortSizeKeys } from './vendorDesignEdit';
@@ -26,7 +27,7 @@ function photoSrcs(order: Order, designId: string): string[] {
   const d = order.designs.find(x => x.id === designId);
   if (!d) return [];
   const all = [...(d.images ?? []), ...(d.varieties ?? []).flatMap(v => v.images ?? [])];
-  return [...new Set(all.map(i => i.hqData || i.data).filter(s => !!s && printable(s)))];
+  return [...new Set(all.map(i => photoSrc(i, true)).filter(s => !!s && printable(s)))];
 }
 
 const img = (src: string, w: string, h: string) =>

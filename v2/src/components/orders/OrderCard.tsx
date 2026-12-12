@@ -178,15 +178,16 @@ export default function OrderCard({
       : { label: 'Pending', color: 'text-red-700', bg: 'bg-red-500/15' };
 
   return (
-    <div id={`oc-${order.id}`} className={`border rounded-xl overflow-hidden transition-all ${expanded ? 'border-[#534AB7]/50' : 'border-black/10'} ${archivedView ? 'opacity-80' : ''}`}>
+    <div id={`oc-${order.id}`} className={`order-card al-${status} !mb-0`}>
       {/* ── Card header ── */}
       <button
         onClick={() => setExpanded(e => !e)}
-        className="w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-black/5 transition-colors"
+        className="order-header w-full text-left"
       >
+        <div className={`oh-icon ${status === 'pending' ? 'oh-icon-late' : 'oh-icon-done'}`}>●</div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-mono text-[#1a1916]/55">{order.orderId}</span>
+            <span className="oh-title">{order.orderId} · {order.client}</span>
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusBadge.color} ${statusBadge.bg}`}>{statusBadge.label}</span>
             {order.priority !== 'normal' && (
               <span className={`text-xs font-medium ${priorityColors[order.priority]}`}>
@@ -204,7 +205,6 @@ export default function OrderCard({
             ))}
             <OrderValueChip data={data} order={order} />
           </div>
-          <p className="text-[#1a1916] font-semibold mt-0.5 truncate">{order.client}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[#1a1916]/55 mt-0.5">
             <span>📅 {order.startDate}</span>
             {order.promisedDate && (
@@ -250,14 +250,13 @@ export default function OrderCard({
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="w-16 h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
-              <div className={`h-full rounded-full ${status === 'done' ? 'bg-indigo-500' : 'bg-black/20'}`} style={{ width: `${pct}%` }} />
-            </div>
-            <span className="text-xs text-[#1a1916]/40">{pct}%</span>
+            <span className="text-xs text-[#888]">{pct}%</span>
             <span className={`text-[#1a1916]/40 text-xs transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
           </div>
         </div>
       </button>
+
+      <div className="pbar-wrap"><div className="pbar-fill" style={{ width: `${pct}%` }} /></div>
 
       {/* ── Stage bar + pills (mirrors Phase 1's _coStageBarHTML/_coStagePillsHTML) ── */}
       {stageTotal > 0 && (
@@ -278,14 +277,10 @@ export default function OrderCard({
       {expanded && (
         <div className="border-t border-black/10">
           {/* Tabs */}
-          <div className="flex border-b border-black/10 bg-white">
+          <div className="tabs !mb-0 px-2 pt-1">
             {TABS.map(tab => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2.5 text-xs font-medium transition-colors border-b-2 ${
-                  activeTab === tab.id
-                    ? 'border-[#534AB7] text-[#1a1916]'
-                    : 'border-transparent text-[#1a1916]/55 hover:text-[#1a1916]'
-                }`}>
+                className={`tab ${activeTab === tab.id ? 'active' : ''}`}>
                 {tab.label}
               </button>
             ))}
