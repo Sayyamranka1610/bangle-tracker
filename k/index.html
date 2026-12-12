@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Siddhi Bangles — Aaj ka kaam</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#F6F5FD;color:#1a1750;font-size:16px;min-height:100vh;padding-bottom:130px}
+.head{background:#534AB7;color:#fff;padding:16px 16px 14px;position:sticky;top:0;z-index:5}
+.head .hi{font-size:26px;font-weight:800;text-transform:capitalize}
+.head .ask{font-size:15px;font-weight:600;margin-top:6px;line-height:1.35}
+.cnt{display:inline-block;margin-top:8px;background:rgba(255,255,255,.2);border-radius:8px;padding:5px 11px;font-size:14px}
+.wrap{padding:12px}
+.card{background:#fff;border:3px solid #D0CCF5;border-radius:18px;overflow:hidden;margin-bottom:16px}
+.card.has{border-color:#4CAF50}.card.bad{border-color:#E24B4A}
+.imgw{position:relative;background:#EEEDFE}
+.imgw img{width:100%;aspect-ratio:1/1;object-fit:cover;display:block}
+.zoom{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:600;border-radius:9px;padding:6px 11px}
+.imgfail{aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#FFF3E0;color:#BF360C;font-size:16px;font-weight:600;text-align:center;padding:12px}
+.pb{padding:14px}
+.code{font-size:32px;font-weight:800;color:#3C3489;line-height:1.05;word-break:break-all}
+.nm{font-size:14px;color:#666;margin-top:3px}
+.qty{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.q{background:#EEEDFE;color:#3C3489;border-radius:10px;padding:6px 12px;font-size:17px;font-weight:800}
+.q.left{background:#FFF3E0;color:#BF360C}
+.q.pend{background:#E3F2FD;color:#0D47A1;font-size:14px;font-weight:700}
+.lab{font-size:17px;font-weight:800;margin-top:14px}.lab small{display:block;font-size:13px;font-weight:500;color:#777;margin-top:1px}
+.nb{width:100%;font-size:34px;font-weight:800;text-align:center;padding:14px 8px;border-radius:16px;border:3px solid #A5D6A7;margin-top:8px;color:#1B5E20;background:#fff;-moz-appearance:textfield}
+.nb:focus{outline:none;border-color:#2E7D32;box-shadow:0 0 0 4px rgba(46,125,50,.15)}
+.card.bad .nb{border-color:#E24B4A;color:#B71C1C}
+.msg{font-size:15px;font-weight:700;margin-top:7px;min-height:20px}.msg.ok{color:#1B5E20}.msg.er{color:#B71C1C}
+.prob{background:#fff;border:3px solid #D0CCF5;border-radius:18px;padding:14px;margin-bottom:16px}
+.prob h3{font-size:17px;font-weight:800}.prob h3 small{font-weight:500;color:#777;font-size:13px}
+.pbtn{display:block;width:100%;margin-top:9px;padding:15px;font-size:18px;font-weight:800;border-radius:14px;border:3px solid #D0CCF5;background:#fff;color:#3C3489}
+.pbtn.on{background:#FFF3E0;border-color:#FB8C00;color:#BF360C}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:2px solid #E8E6F8;padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:6}
+.send{display:block;width:100%;padding:17px;font-size:21px;font-weight:800;border-radius:16px;border:none;background:#2E7D32;color:#fff}
+.send:disabled{background:#C8C8C8}
+.hint{text-align:center;font-size:13px;color:#777;margin-top:6px}
+.center{text-align:center;padding:50px 20px}.center .big{font-size:70px}.center h2{font-size:25px;margin:10px 0}.center p{font-size:17px;color:#555;line-height:1.5}
+.btn2{margin-top:22px;padding:15px 22px;font-size:18px;font-weight:700;border-radius:14px;border:3px solid #D0CCF5;background:#fff;color:#3C3489}
+.lb{background:rgba(0,0,0,.93);position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center}.lb img{max-width:100vw;max-height:100vh}
+.lb span{position:fixed;top:14px;right:18px;color:#fff;font-size:34px;font-weight:700}
+.toast{position:fixed;left:12px;right:12px;bottom:110px;background:#B71C1C;color:#fff;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:700;z-index:60;display:none}
+.srch{padding:10px 12px 0}.srch input{width:100%;font-size:18px;padding:12px 14px;border-radius:14px;border:2px solid #D0CCF5;background:#fff}
+.hint2{font-size:13px;color:#777;padding:6px 14px 0}
+.row{display:flex;align-items:center;gap:10px;background:#fff;border:2px solid #D0CCF5;border-radius:14px;padding:8px 10px;margin-bottom:8px}
+.row.has{border-color:#4CAF50;background:#F1FAF1}.row.bad{border-color:#E24B4A;background:#FDECEA}
+.th.none{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#8a86b5;text-align:center;line-height:1.3}
+.pp{color:#B45309}
+.allbtn{display:block;width:100%;margin-top:6px;padding:14px;font-size:17px;font-weight:800;border-radius:14px;border:3px solid #A5D6A7;background:#F1FAF1;color:#1B5E20}
+.noimg{padding:26px 12px;text-align:center;background:#EEEDFE;color:#5d5a7a;font-size:15px;font-weight:700}
+.pipebtn{display:block;width:100%;margin-top:14px;padding:15px;font-size:18px;font-weight:800;border-radius:14px;border:3px solid #F5C98A;background:#fff;color:#9A5B00}.pipebtn.on{background:#FFF3E0;border-color:#FB8C00;color:#BF360C}
+.no{width:30px;text-align:center;font-weight:800;color:#534AB7;font-size:17px}
+.th{width:64px;height:64px;border-radius:10px;object-fit:cover;background:#EEEDFE;flex:none}
+.rb{flex:1;min-width:0}.rc{font-size:21px;font-weight:800;color:#3C3489;word-break:break-all}.rq{font-size:14px;color:#BF360C;font-weight:700;margin-top:2px}.rq .late{color:#B71C1C;text-decoration:underline}
+.rv{font-size:20px;font-weight:800;color:#1B5E20;min-width:30px;text-align:right}
+.sheet{position:fixed;inset:0;background:#F6F5FD;z-index:20;overflow-y:auto;padding:0 12px 30px}
+.sbar{position:sticky;top:0;background:#534AB7;color:#fff;margin:0 -12px 12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-size:18px;z-index:2}
+.sbar button{background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-size:18px;font-weight:700}.sbar button:disabled{opacity:.3}
+</style>
+</head>
+<body>
+<div id="app"><div class="center"><div class="big">⏳</div><p>Khul raha hai…</p></div></div>
+<div id="lb"></div><div class="toast" id="toast"></div>
+<script>
+// Where the gatekeeper Worker lives. (Test copy points at the pretend worker.)
+const WORKER_URL=(window.KARIGAR_WORKER_URL||'https://bt-karigar.sayyamranka09.workers.dev');
+const T=(new URLSearchParams(location.search).get('t')||'').trim();
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>{n=Math.round(n*100)/100;return n.toLocaleString('en-IN');};
+let DATA=null,DRAFT={},PIPE={},FLAG='',SID='',SENT=0,BUSY=false,LOADED=0;
+const DKEY='kt_draft_'+T;
+function loadDraft(){try{const d=JSON.parse(localStorage.getItem(DKEY)||'{}');DRAFT=d.v||{};PIPE=d.p||{};FLAG=d.f||'';SID=d.s||'';}catch(e){}}
+function saveDraft(){try{localStorage.setItem(DKEY,JSON.stringify({v:DRAFT,p:PIPE,f:FLAG,s:SID}));}catch(e){}}
+function newSid(){return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(()=>t.style.display='none',4500);}
+async function api(path,opt){const r=await fetch(WORKER_URL+path,opt);let j=null;try{j=await r.json();}catch(e){}return {s:r.status,j};}
+async function load(){
+  const app=document.getElementById('app');
+  if(!T){app.innerHTML=center('🔗','Link adhoora hai','Siddhi Bangles se poora link dobara maango.');return;}
+  try{
+    const r=await api('/work?t='+encodeURIComponent(T));
+    if(r.s===404||r.s===400){app.innerHTML=center('🚫','Ye link band hai','Siddhi Bangles se naya link maango.');return;}
+    if(r.s!==200||!r.j)throw new Error('x');
+    DATA=r.j;LOADED=Date.now();prune();render();
+  }catch(e){app.innerHTML=center('📶','Net nahi chal raha','Net check karke dobara dabao.','<button class="btn2" onclick="load()">🔄 Dobara try karo</button>');}
+}
+// drop unsent entries for designs that are finished or removed, so they can never block "Bhejo"
+function prune(){
+  const by={};DATA.lines.forEach(l=>by[l.key]=l);
+  Object.keys(DRAFT).forEach(k=>{if(!by[k]||!(by[k].left>0))delete DRAFT[k];});
+  Object.keys(PIPE).forEach(k=>{if(!by[k]||PIPE[k]===!!by[k].pipe)delete PIPE[k];});
+  saveDraft();
+}
+const title=l=>!l.v||l.v==='Default'?l.code:(l.v.indexOf(l.code)>=0?l.v:l.code+' · '+l.v);
+const hasPipe=l=>l.key in PIPE?PIPE[l.key]:!!l.pipe;
+const touched=()=>new Set([...Object.keys(DRAFT),...Object.keys(PIPE)]);
+function togglePipe(i){const l=DATA.lines[i],want=!hasPipe(l);if(want===!!l.pipe)delete PIPE[l.key];else PIPE[l.key]=want;saveDraft();const y=document.getElementById('sh').firstChild.scrollTop;openLine(i);document.getElementById('sh').firstChild.scrollTop=y;refreshRow(i);refreshBar();}
+// a pinned tab left open for days fetches fresh figures when the karigar comes back to it
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&DATA&&OPEN<0&&!BUSY&&Date.now()-LOADED>60000)load();});
+function center(big,h,p,extra){return `<div class="center"><div class="big">${big}</div><h2>${h}</h2><p>${p}</p>${extra||''}</div>`;}
+function firstName(n){const w=String(n||'').trim().split(/\s+/)[0]||'';return w?w[0].toUpperCase()+w.slice(1).toLowerCase():'';}
+function fmtD(d){const p=d.split('-');return +p[2]+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1]-1];}
+const TODAY=new Date().toISOString().slice(0,10);
+function render(){
+  const app=document.getElementById('app');
+  const lines=DATA.lines;
+  if(!lines.length){app.innerHTML='<div class="head"><div class="hi">'+esc(DATA.name)+'</div></div>'+center('🙏','Abhi koi kaam nahi laga','Naya kaam aate hi yahan dikhega.','<button class="btn2" onclick="load()">🔄 Dekho</button>');return;}
+  let h='<div class="head"><div class="hi">'+esc(DATA.name)+'</div><span class="cnt" id="cnt"></span></div><div class="srch"><input id="q" type="search" placeholder="🔍 Design number likho…" oninput="filt(this.value)"></div><div class="hint2">Jis design ka number batana hai, use dabao</div><div class="wrap" id="lst">';
+  lines.forEach((l,i)=>{h+=rowHtml(l,i);});
+  h+='</div><div class="wrap"><div class="prob"><h3>Koi dikkat hai? <small>(zaroori nahi)</small></h3><button class="pbtn'+(FLAG==='kam'?' on':'')+'" onclick="setFlag(\'kam\')">👷 Kaarigar kam hain</button><button class="pbtn'+(FLAG==='mach'?' on':'')+'" onclick="setFlag(\'mach\')">🔧 Machine kharab</button></div></div><div class="bar"><button class="send" id="send" onclick="send()">Bhejo</button><div class="hint">Jo khaali chhoda wo jaisa tha waisa rahega</div></div><div id="sh"></div>';
+  app.innerHTML=h;refreshBar();
+}
+function rowHtml(l,i){
+  const v=DRAFT[l.key];const late=l.due&&l.due<TODAY,bad=v>l.left+1e-9,pp=hasPipe(l);
+  return '<div class="row'+(bad?' bad':(v>0||l.key in PIPE?' has':''))+'" id="r'+i+'" data-s="'+esc((l.code+' '+l.v+' '+l.name).toLowerCase())+'" onclick="openLine('+i+')"><div class="no">'+(i+1)+'</div>'+(l.img?'<img class="th" loading="lazy" src="'+esc(l.img)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th none">Photo<br>nahi</div>')+'<div class="rb"><div class="rc">'+esc(title(l))+'</div><div class="rq">'+(l.left>0?'Baaki '+fmt(l.left)+' '+esc(l.unit):'Bata diya ✓')+(l.due?' · <span class="'+(late?'late':'')+'">Kab tak '+fmtD(l.due)+'</span>':'')+(pp?' · <span class="pp">📦 Pipe nahi aaya</span>':'')+'</div></div><div class="rv">'+(v>0?'✔ '+fmt(v):'›')+'</div></div>';
+}
+function refreshRow(i){const e=document.getElementById('r'+i);if(e)e.outerHTML=rowHtml(DATA.lines[i],i);}
+function filt(q){q=q.trim().toLowerCase();document.querySelectorAll('#lst .row').forEach(r=>{r.style.display=(!q||r.dataset.s.includes(q))?'':'none';});}
+let OPEN=-1;
+function openLine(i){
+  OPEN=i;const l=DATA.lines[i],v=DRAFT[l.key],n=DATA.lines.length,late=l.due&&l.due<TODAY;
+  document.getElementById('sh').innerHTML='<div class="sheet"><div class="sbar"><button onclick="closeLine()">‹ Wapas</button><span><b>'+(i+1)+'</b> / '+n+'</span><span><button '+(i?'':'disabled')+' onclick="openLine('+(i-1)+')">◀</button> <button '+(i<n-1?'':'disabled')+' onclick="openLine('+(i+1)+')">▶</button></span></div>'
+   +'<div class="card" id="c'+i+'">'+(l.img?'<div class="imgw" id="im'+i+'"><img src="'+esc(l.img)+'" onclick="zoom('+i+')" onerror="imgFail('+i+')"><span class="zoom">🔍 Dabao — bada dikhega</span></div>':'<div class="noimg">📷 Is design ki photo nahi hai</div>')+'<div class="pb"><div class="code">'+esc(title(l))+'</div><div class="nm">'+esc(l.name)+'</div>'
+   +(l.due?'<div class="qty"><span class="q'+(late?' left':'')+'">Kab tak: '+fmtD(l.due)+'</span></div>':'')
+   +'<div class="qty"><span class="q">Kul: '+fmt(l.total)+' '+esc(l.unit)+'</span><span class="q left">Baaki: '+fmt(l.left)+' '+esc(l.unit)+'</span>'+(l.pending>0?'<span class="q pend">Pehle bataya: '+fmt(l.pending)+' — hum dekh rahe hain</span>':'')+'</div>'
+   +(l.left>0?'<div class="lab">Aur kitna bana? <small>Pichli baar batane ke baad · '+esc(l.unit)+' mein likho</small></div><input class="nb" id="n'+i+'" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="'+(v||'')+'" oninput="onNum('+i+',this.value)"><div class="msg" id="m'+i+'"></div><button class="allbtn" onclick="allDone('+i+')">✅ Poora ban gaya ('+fmt(l.left)+' '+esc(l.unit)+')</button>':'<div class="msg ok" style="margin-top:12px">✅ Is design ka poora bata diya</div>')
+   +'<button class="pipebtn'+(hasPipe(l)?' on':'')+'" onclick="togglePipe('+i+')">'+(hasPipe(l)?'📦 Pipe nahi aaya ✔ <small>(hatane ke liye dabao)</small>':'📦 Is design ka pipe nahi aaya')+'</button>'
+   +'<button class="send" style="margin-top:12px" onclick="'+(i<n-1?'openLine('+(i+1)+')':'closeLine()')+'">'+(i<n-1?'Agla design ▶':'Ho gaya ✔')+'</button></div></div></div>';
+  document.body.style.overflow='hidden';document.getElementById('sh').scrollTop=0;checkLine(i);
+}
+function closeLine(){OPEN=-1;document.getElementById('sh').innerHTML='';document.body.style.overflow='';}
+function zoom(i){const l=DATA.lines[i];document.getElementById('lb').innerHTML=`<div class="lb" onclick="this.parentNode.innerHTML=''"><img src="${esc(l.img)}"><span>✕</span></div>`;}
+function imgFail(i){const e=document.getElementById('im'+i);if(e)e.innerHTML=`<div class="imgfail"><div style="font-size:34px">📷</div><div>Photo load nahi hui</div><button class="btn2" style="margin:0;padding:12px 18px;font-size:16px" onclick="retryImg(${i})">Dobara try karo</button></div>`;}
+function retryImg(i){const l=DATA.lines[i];document.getElementById('im'+i).innerHTML=`<img src="${esc(l.img)}?r=${Date.now()}" onerror="imgFail(${i})">`;}
+function checkLine(i){
+  const l=DATA.lines[i],v=DRAFT[l.key],card=document.getElementById('c'+i),m=document.getElementById('m'+i);if(!card||!m)return true;
+  if(!(v>0)){card.className='card';m.textContent='';m.className='msg';return true;}
+  if(v>l.left+1e-9){card.className='card bad';m.className='msg er';m.textContent='Baaki sirf '+fmt(l.left)+' '+l.unit+' hai — number check karo.';return false;}
+  card.className='card has';m.className='msg ok';m.textContent=(v>=l.left-1e-9)?'✅ Ye poora ho gaya':'';return true;
+}
+function onNum(i,val){const l=DATA.lines[i];const v=parseFloat(String(val).replace(',','.'));if(v>0)DRAFT[l.key]=v;else delete DRAFT[l.key];saveDraft();checkLine(i);refreshRow(i);refreshBar();}
+function allDone(i){const e=document.getElementById('n'+i);if(!e)return;e.value=DATA.lines[i].left;onNum(i,e.value);}
+function setFlag(f){FLAG=(FLAG===f)?'':f;saveDraft();const keep=window.scrollY;render();window.scrollTo(0,keep);}
+function allValid(){return DATA.lines.every((l,i)=>!(DRAFT[l.key]>l.left+1e-9));}
+function refreshBar(){
+  const n=touched().size,b=document.getElementById('send'),c=document.getElementById('cnt');
+  if(c)c.innerHTML='<b>'+n+'</b> / '+DATA.lines.filter(l=>l.left>0).length+' bataye';
+  if(b){b.disabled=!(n||FLAG)||!allValid()||BUSY;b.textContent=BUSY?'Bhej rahe hain…':('Bhejo'+(n?' ('+n+' design)':''));}
+}
+async function send(){
+  if(BUSY)return;
+  if(!allValid()){toast('Kisi design ka number baaki se zyada hai — laal box check karo.');return;}
+  const items=[...touched()].map(k=>{const it={key:k};if(k in DRAFT)it.n=DRAFT[k];if(k in PIPE)it.pipe=PIPE[k];return it;});
+  if(!items.length&&!FLAG){toast('Kisi design ka number likho ya pipe batao.');return;}
+  if(!SID){SID=newSid();saveDraft();}
+  BUSY=true;refreshBar();
+  try{
+    const r=await api('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:T,sid:SID,items,flag:FLAG||undefined})});
+    if(r.s===200&&r.j&&r.j.ok){SENT=items.length;DRAFT={};PIPE={};FLAG='';SID='';saveDraft();BUSY=false;if(r.j.duplicate){await load();toast('Ye update pehle hi mil chuka tha. Naya ho to dobara bharo.');return;}done();return;}
+    BUSY=false;
+    if(r.j&&r.j.error==='too_much'){toast('Kuch number baaki se zyada the. Screen naya kar rahe hain.');SID='';saveDraft();await load();return;}
+    if(r.j&&r.j.error==='link_off'){document.getElementById('app').innerHTML=center('🚫','Ye link band hai','Siddhi Bangles se naya link maango.');return;}
+    SID='';saveDraft();refreshBar();toast('Nahi gaya. Dobara dabao.');
+  }catch(e){BUSY=false;refreshBar();toast('Net nahi hai. Aapke number save hain — net aane par dobara "Bhejo" dabao.');}
+}
+function done(){document.getElementById('app').innerHTML=`<div class="head"><div class="s">Siddhi Bangles</div><div class="hi">Shukriya ${esc(firstName(DATA.name))} ji 🙏</div></div>`+center('✅','Update mil gaya!',(SENT?SENT+' design ka update bheja.<br>':'')+'Jo design poora bataya, wo list se hat jayega.<br><br>📌 Ye link pin karke rakho — har baar yahi link kaam karega.','<button class="btn2" onclick="load()">Dobara bharo</button>');}
+loadDraft();load();
+</script>
+</body>
+</html>

@@ -965,6 +965,7 @@ body.bt-readonly select { pointer-events:none; background:#f5f5f5!important; col
     <div class="main-tab" data-view="analytics" onclick="switchMain('analytics')">📊 Analytics</div>
     <div class="main-tab" data-view="inventory" onclick="switchMain('inventory')">🗄️ Inventory</div>
     <div class="main-tab" data-view="vendor" onclick="switchMain('vendor')">🏭 Vendor Orders</div>
+    <div class="main-tab" data-view="ktrack" style="display:none" onclick="switchMain('ktrack')">🧵 Karigar Tracker <span id="kt-badge" style="display:none;background:#E24B4A;color:#fff;border-radius:9px;padding:0 6px;font-size:10px;margin-left:3px"></span></div>
     <div class="main-tab" data-view="masters" onclick="switchMain('masters')">📋 Masters</div>
     <div class="main-tab" data-view="library" onclick="switchMain('library')">🖼️ Library</div>
     <!-- Dispatch tab hidden (June 2026) — its functions (karigar assign, received/dispatched ticks)
@@ -997,6 +998,7 @@ body.bt-readonly select { pointer-events:none; background:#f5f5f5!important; col
   <div id="view-dashboard" style="display:none"></div>
   <div id="view-pooling" style="display:none"></div>
   <div id="view-karigar" style="display:none"></div>
+  <div id="view-ktrack" style="display:none"></div>
   <div id="empty-msg" class="empty-state" style="display:none">
     <div style="font-size:32px;margin-bottom:8px">○</div>
     <div style="font-size:14px;font-weight:600;color:#888">No orders yet</div>
@@ -4250,10 +4252,11 @@ function switchMain(view){
   document.getElementById('view-dashboard').style.display=view==='dashboard'?'':'none';
   document.getElementById('view-pooling').style.display=view==='pooling'?'':'none';
   document.getElementById('view-karigar').style.display=view==='karigar'?'':'none';
-  document.getElementById('filter-bar').style.display=(view==='analytics'||view==='inventory'||view==='vendor'||view==='masters'||view==='library'||view==='orders'||view==='dispatch'||view==='dashboard'||view==='pooling'||view==='karigar')?'none':'';
+  document.getElementById('view-ktrack').style.display=view==='ktrack'?'':'none';
+  document.getElementById('filter-bar').style.display=(view==='analytics'||view==='inventory'||view==='vendor'||view==='masters'||view==='library'||view==='orders'||view==='dispatch'||view==='dashboard'||view==='pooling'||view==='karigar'||view==='ktrack')?'none':'';
   // Show/hide the "+ New order" button (only relevant on orders view)
   const nb=document.getElementById('btn-new-order');
-  if(nb)nb.style.display=(view==='vendor'||view==='masters'||view==='library'||view==='dispatch'||view==='dashboard'||view==='pooling'||view==='karigar')?'none':'';
+  if(nb)nb.style.display=(view==='vendor'||view==='masters'||view==='library'||view==='dispatch'||view==='dashboard'||view==='pooling'||view==='karigar'||view==='ktrack')?'none':'';
   if(view==='orders')renderOrdersView();
   if(view==='analytics')renderAnalytics();
   if(view==='inventory')renderInventory();
@@ -4265,6 +4268,7 @@ function switchMain(view){
   if(view==='dashboard')renderDashboardView();
   if(view==='pooling')renderPoolingView();
   if(view==='karigar')renderKarigarHistoryView();
+  if(view==='ktrack')renderKarigarTracker();
   scheduleAutosave();
 }
 function render(){
@@ -4318,11 +4322,12 @@ function render(){
   else if(S.mainView==='dashboard')renderDashboardView();
   else if(S.mainView==='pooling')renderPoolingView();
   else if(S.mainView==='karigar')renderKarigarHistoryView();
+  else if(S.mainView==='ktrack')renderKarigarTracker();
   else renderAnalytics();
   scheduleAutosave();
   // Sync view div visibility + tab highlights with S.mainView.
   {const _mv=S.mainView||'orders';
-  const _vn=['orders','design','analytics','inventory','vendor','masters','library','dispatch','assign','dashboard','pooling','karigar'];
+  const _vn=['orders','design','analytics','inventory','vendor','masters','library','dispatch','assign','dashboard','pooling','karigar','ktrack'];
   _vn.forEach(v=>{const el=document.getElementById('view-'+v);if(el)el.style.display=_mv===v?'':'none';});
   const _fb=document.getElementById('filter-bar');if(_fb)_fb.style.display=_mv==='design'?'':'none';
   document.querySelectorAll('.main-tab').forEach(t=>{t.classList.toggle('active',t.dataset.view===_mv);});}
@@ -20931,6 +20936,547 @@ window.sentWA=async function(id){
   if(JOB===job)paint();
 };
 window._shareApi={build:buildPdf,job:()=>JOB};
+})();
+
+</script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════════
+   🧵 KARIGAR TRACKER  (added Dec 2026)
+   Self-contained: adds ONE new tab + ONE new view. Reads vendor orders; the only
+   thing it ever writes into your orders is a small "kitna bana" counter on a
+   vendor-order row (plus queue order and date). 
+   it NEVER ticks anything "received" — the owner does that by hand.
+   Karigar numbers live in SEPARATE database paths (/karigarLinks, /karigarWork,
+   /karigarUpdates) and reach your orders ONLY after you press "Sahi hai".
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+const BASE=FB_DATA.replace(/\/appData\.json$/,'');
+const WORKER_URL=window.KARIGAR_WORKER_URL||'https://bt-karigar.sayyamranka09.workers.dev';
+const PAGE_URL=window.KARIGAR_PAGE_URL||(location.origin+'/k/');
+const SIMILAR_URL=window.KARIGAR_SIMILAR_URL||'/karigar-similar.json';
+const POLL_MS=45000, PUBLISH_MS=20000,REMIND_DAYS=3;
+const fbu=p=>BASE+'/'+p+'.json';
+const r2=x=>Math.round(x*100)/100;
+const num=n=>Math.round(n).toLocaleString('en-IN');
+const num2=n=>r2(n).toLocaleString('en-IN');
+const cap1=s=>String(s||'').split(' ').map(w=>w?w[0]+w.slice(1).toLowerCase():w).join(' ');
+const DAY=864e5;
+let LINKS={}, UPD={}, SIMILAR=null, sub='board', openK={}, filt={}, voMore=40, aiMore=12, aiSel={}, lastPub={}, polling=false, started=false;
+let REVIEW_FLAG_SEEN=0;
+
+/* ───────────────────────── firebase helpers (separate paths only) ─────────── */
+async function fbGet(p){const r=await fetch(fbu(p));if(!r.ok)throw new Error('GET '+p+' '+r.status);return r.json();}
+async function fbPut(p,v){const r=await fetch(fbu(p),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});if(!r.ok)throw new Error('PUT '+p);return r.json();}
+async function fbPatch(p,v){const r=await fetch(fbu(p),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});if(!r.ok)throw new Error('PATCH '+p);return r.json();}
+async function fbDel(p){const r=await fetch(fbu(p),{method:'DELETE'});if(!r.ok)throw new Error('DEL '+p);}
+
+/* ───────────────────────── rows: every open karigar vendor-order line ─────── */
+// only a real cloud (https) photo can be shown on a karigar's phone — local base64 copies are too heavy and device-bound
+function httpsImg(im){if(!im)return '';for(const s of [im.data,im.hqData]){if(typeof s==='string'&&s.indexOf('https://')===0)return s;}return '';}
+function imgOf(holder,vd){
+  for(const arr of [holder.images,vd.images]){
+    for(const im of (arr||[])){const s=httpsImg(im);if(s)return s;}
+  }
+  return '';
+}
+// no photo on this line? borrow the same design's photo from any other order (same code, design name AND variety).
+// Read only: nothing is written back to any order.
+function photoIndex(){
+  const m={},n=s=>String(s||'').trim().toLowerCase();
+  const add=(d,vn,list)=>{const k=n(d.code)+'|'+n(d.name)+'|'+vn;if(!n(d.code)||m[k])return;for(const im of (list||[])){const s=httpsImg(im);if(s){m[k]=s;return;}}};
+  [S.vendorOrders,S.orders].forEach(all=>(all||[]).forEach(o=>((o&&o.designs)||[]).forEach(d=>{
+    if(!d)return;add(d,'',d.images);
+    (d.varieties||[]).forEach(v=>{if(v)add(d,n(v.name)==='default'?'':n(v.name),v.images);});
+  })));
+  return (d,vn)=>m[n(d.code)+'|'+n(d.name)+'|'+n(vn)]||'';
+}
+function rows(){
+  const out=[];let borrow=null;
+  (S.vendorOrders||[]).forEach((vo,vi)=>{
+    if(vo.archived||(vo.type||'karigar')!=='karigar'||!vo.vendor)return;
+    (vo.designs||[]).forEach((vd,di)=>{
+      const vs=vd.varieties||[];
+      const flat=vs.length===0||_hasOnlyDefault(vd);
+      const list=flat?[{holder:vd,vri:-1,vn:''}]:vs.map((v,i)=>({holder:v,vri:i,vn:v.name||''}));
+      list.forEach(({holder,vri,vn})=>{
+        const unit=_validUnit(flat?_voRowUnit(vd):(holder.unit||vd.unit));
+        const per=_unitPieces(unit);
+        const total=_voQty(holder.sizes);
+        const done=Number(holder.kgDone)||0;
+        const img=imgOf(holder,vd)||(borrow||(borrow=photoIndex()))(vd,vn);
+        const srcsArr=(holder.sources&&holder.sources.length)?holder.sources:(vd.sources||[]);
+        const key=vo.id+'|'+vd.id+'|'+(flat?'flat':(holder.id||('i'+vri)));
+        let issue=null;
+        if(!(total>0))issue='qty'; else if(!per)issue='unit'; else if(!img)issue='photo';
+        out.push({key,vi,di,vri,vo,vd,holder,flat,vendor:vo.vendor,voId:vo.orderId||'',voStart:vo.startDate||'',
+          code:vd.code||'',vn,name:(vd.name||'')+(vn?' / '+vn:''),img,sizes:Object.entries(holder.sizes||{}).filter(([k,q])=>Number(q)>0).map(([k,q])=>k+' × '+Number(q)).join(', '),unit,per:per||0,total,done,
+          left:Math.max(0,r2(total-done)),received:!!holder.received,issue,seq:Number(holder.kgSeq)||0,due:holder.kgDue||'',
+          srcs:srcsArr.map(s=>({o:s.orderLabel||'',c:s.client||''}))});
+      });
+    });
+  });
+  return out;
+}
+const openRows=()=>rows().filter(r=>!r.received&&r.total>0);
+let _rowCache=null;
+function rowByKey(k){return rows().find(r=>r.key===k)||null;}
+function pendFor(){const m={};Object.keys(UPD).forEach(b=>Object.values(UPD[b]||{}).forEach(u=>{if(u&&u.key)m[u.key]=(m[u.key]||0)+(Number(u.n)||0);}));return m;}
+function updList(){const a=[];Object.keys(UPD).forEach(b=>Object.keys(UPD[b]||{}).forEach(id=>{const u=UPD[b][id];if(u)a.push({b,id,u});}));return a;}
+const isNum=x=>x.u.type!=='flag'&&x.u.type!=='pipe';
+const nReview=()=>updList().filter(isNum).length;
+const pipeList=()=>updList().filter(x=>x.u.type==='pipe').map(x=>({...x,r:rowByKey(x.u.key)})).filter(x=>x.r&&!x.r.received&&x.r.left>0).sort((a,b)=>(a.u.at||0)-(b.u.at||0));
+const showable=r=>!r.issue||r.issue==='photo';   // a missing photo no longer hides a line
+const meta=()=>{if(!S.kgMeta)S.kgMeta={said:{}};if(!S.kgMeta.said)S.kgMeta.said={};return S.kgMeta;};
+function karigarNames(){
+  const set=new Set((S.vocabulary&&S.vocabulary.vendors||[]).filter(v=>vendorType(v)==='karigar'));
+  (S.vendorOrders||[]).forEach(vo=>{if(!vo.archived&&(vo.type||'karigar')==='karigar'&&vo.vendor)set.add(vo.vendor);});
+  return [...set].filter(v=>v!=='__own__').sort();
+}
+const linkOf=v=>{const t=Object.keys(LINKS).find(t=>LINKS[t]&&LINKS[t].vendor===v&&LINKS[t].active);return t?{t,...LINKS[t]}:null;};
+const slug=v=>String(v).replace(/[^A-Za-z0-9]/g,'').slice(0,30)||'x';
+const bucketOf=v=>{const l=linkOf(v);return l?l.t:'v_'+slug(v);};
+function vendorStats(){
+  const pend=pendFor();const st={};
+  karigarNames().forEach(n=>st[n]={name:n,lines:0,pcs:0,noimg:0,nounit:0,last:0,rows:[]});
+  rows().forEach(r=>{
+    const s=st[r.vendor]||(st[r.vendor]={name:r.vendor,lines:0,pcs:0,noimg:0,nounit:0,last:0,rows:[]});
+    (r.holder.kgLog||[]).forEach(l=>{if((l.ap||l.at||0)>s.last)s.last=l.ap||l.at;});
+    if(r.received||!(r.total>0))return;
+    s.rows.push(r);s.lines++;
+    if(r.issue==='unit')s.nounit++; else s.pcs+=r.left*r.per;
+    if(r.issue==='photo')s.noimg++;
+  });
+  updList().forEach(x=>{const rw=rowByKey(x.u.key);const v=rw?rw.vendor:(LINKS[x.b]&&LINKS[x.b].vendor);if(v&&st[v]&&(x.u.at||0)>st[v].last)st[v].last=x.u.at;});
+  Object.keys(meta().said).forEach(v=>{const a=meta().said[v];if(st[v]&&a&&a.at>st[v].last)st[v].last=a.at;});
+  return st;
+}
+function lastChip(s){
+  if(!s.lines)return '';
+  if(!s.last)return '<span class="kg-chip kg-r">kabhi nahi aaya</span>';
+  const d=Math.floor((Date.now()-s.last)/DAY);
+  if(d<=0)return '<span class="kg-chip kg-g">Aaj aaya</span>';
+  if(d===1)return '<span class="kg-chip kg-o">Kal aaya</span>';
+  return '<span class="kg-chip kg-r">'+d+' din se nahi</span>';
+}
+
+/* ───────────────────────── publish (what each karigar's link shows) ───────── */
+const qCmp=(a,b)=>((a.seq||1e9)-(b.seq||1e9))||(a.voStart||'').localeCompare(b.voStart||'')||a.voId.localeCompare(b.voId);
+function qList(v){return openRows().filter(r=>r.vendor===v&&showable(r)&&r.left>0).sort(qCmp);}
+function qSave(v,list){list.forEach((r,i)=>{r.holder.kgSeq=i+1;});save();publishAll();draw();}
+function qMove(v,key,pos){if(!canWrite())return;const L=qList(v);const i=L.findIndex(r=>r.key===key);if(i<0)return;const p=Math.max(1,Math.min(L.length,Math.round(Number(pos))||0));if(!p||p===i+1){draw();return;}const [r]=L.splice(i,1);L.splice(p-1,0,r);qSave(v,L);}
+function qStep(v,key,d){const L=qList(v);const i=L.findIndex(r=>r.key===key);if(i<0)return;qMove(v,key,i+1+d);}
+function qDue(key,val){if(!canWrite())return;const r=rowByKey(key);if(!r)return;if(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(val))r.holder.kgDue=val;else delete r.holder.kgDue;save();publishAll();draw();}
+function buildWork(vendor){
+  const lines=openRows().filter(r=>r.vendor===vendor&&showable(r)).sort(qCmp)
+    .map((r,i)=>({key:r.key,code:r.code,v:r.vn||'',name:r.name,img:r.img,unit:r.unit,total:r2(r.total),done:r2(r.done),seq:i+1,due:r.due||''}));
+  return {name:vendor,lines};
+}
+async function publishAll(force){
+  if(typeof _readOnly!=='undefined'&&_readOnly)return;
+  const toks=Object.keys(LINKS).filter(t=>LINKS[t]&&LINKS[t].active);
+  for(const t of toks){
+    const w=buildWork(LINKS[t].vendor);const h=JSON.stringify(w);
+    if(!force&&lastPub[t]===h)continue;
+    try{await fbPut('karigarWork/'+t,{...w,updatedAt:Date.now()});lastPub[t]=h;}catch(e){console.warn('[KG] publish failed',e);}
+  }
+}
+
+/* ───────────────────────── poll ───────────────────────── */
+async function poll(){
+  if(polling||typeof _currentUser==='undefined'||!_currentUser)return;
+  polling=true;
+  try{
+    const [l,u]=await Promise.all([fbGet('karigarLinks'),fbGet('karigarUpdates')]);
+    LINKS=l||{};UPD=u||{};
+    await autoClean();
+  }catch(e){console.warn('[KG] poll failed',e);}
+  polling=false;paintBadge();
+  if(S.mainView==='ktrack'&&!typing())draw();
+}
+function typing(){const a=document.activeElement;const m=document.getElementById('kg-modal');return (a&&a.tagName==='INPUT'&&a.closest&&a.closest('#view-ktrack'))||(m&&m.innerHTML.length>0);}
+// updates already applied earlier (same id found in a row's log) are leftovers of an interrupted approve — just remove them
+async function autoClean(){
+  const all=rows();const logged=new Set();all.forEach(r=>(r.holder.kgLog||[]).forEach(l=>logged.add(l.id)));
+  for(const x of updList()){
+    if(logged.has(x.id)){try{await fbDel('karigarUpdates/'+x.b+'/'+x.id);delete UPD[x.b][x.id];}catch(e){}}
+  }
+}
+function paintBadge(){
+  const n=nReview()+pipeList().length;const el=document.getElementById('kt-badge');
+  if(el){el.textContent=n?String(n):'';el.style.display=n?'inline-block':'none';}
+}
+
+/* ───────────────────────── approve / reject ───────────────────────── */
+function canWrite(){if(typeof _readOnly!=='undefined'&&_readOnly){showToast('🔒 Abhi edit access nahi hai — pehle access lo, phir approve karo','amber',4000);return false;}return true;}
+// run several approvals with ONE save + ONE redraw (each still uses the app's own tick function)
+function batch(fn){
+  const _r=window.render,_s=window.save,_t=window.showToast;
+  window.render=function(){};window.save=function(){};window.showToast=function(){};
+  let res;try{res=fn();}finally{window.render=_r;window.save=_s;window.showToast=_t;}
+  save();render();return res;
+}
+// returns {ok, msg, completed}
+function applyOne(x,nOverride){
+  const r=rowByKey(x.u.key);
+  if(!r)return {ok:false,msg:'Ye line ab vendor order mein nahi mili (hat gayi / archive ho gayi)',gone:true};
+  const id=x.id;
+  if((r.holder.kgLog||[]).some(l=>l.id===id))return {ok:true,already:true,r};
+  const n=r2(nOverride!=null?Number(nOverride):Number(x.u.n));
+  if(!(n>0))return {ok:false,msg:'Number galat hai'};
+  if(r.received)return {ok:false,msg:'Ye line pehle se received (green) hai',gone:true};
+  if(n>r.left+1e-9)return {ok:false,msg:r.code+': baaki sirf '+num2(r.left)+' '+r.unit+' hai, '+num2(n)+' nahi ho sakta'};
+  audit('Karigar update',r.vendor+' · '+r.code+' ('+r.voId+'): +'+num2(n)+' '+r.unit+' ('+(x.u.via==='caller'?'caller '+(x.u.by||''):'karigar link')+')');
+  r.holder.kgDone=r2((Number(r.holder.kgDone)||0)+n);
+  r.holder.kgLog=(r.holder.kgLog||[]).concat([{id,n,at:x.u.at||Date.now(),ap:Date.now(),by:(_currentUser&&_currentUser.username)||'',via:x.u.via||'link',vb:x.u.by||''}]);
+  // The karigar's word NEVER marks anything received. The owner ticks ✓ by hand when the goods reach the factory.
+  const completed=r.holder.kgDone>=r.total-1e-9;
+  return {ok:true,r,completed,n};
+}
+async function removeUpd(x){try{await fbDel('karigarUpdates/'+x.b+'/'+x.id);}catch(e){console.warn('[KG] delete update failed',e);}if(UPD[x.b]){delete UPD[x.b][x.id];if(!Object.keys(UPD[x.b]).length)delete UPD[x.b];}}
+const findUpd=(b,id)=>updList().find(x=>x.b===b&&x.id===id);
+async function approve(b,id){
+  if(!canWrite())return;const x=findUpd(b,id);if(!x)return;
+  const inp=document.getElementById('kg-n-'+id);const nv=inp?parseFloat(inp.value):null;
+  const res=batch(()=>applyOne(x,nv));
+  if(!res.ok){showToast('⚠ '+res.msg,'red',5000);if(res.gone){/* offer discard via card */}draw();return;}
+  await removeUpd(x);paintBadge();
+  showToast(res.completed?'🏭 '+res.r.code+' karigar ke yahan poora — "Ban gaya" list mein. Order nahi badla.':'➕ '+res.r.code+': +'+num2(res.n)+' '+res.r.unit+' jud gaya','green',3500);
+  publishAll();draw();
+}
+async function approveVendor(v){
+  if(!canWrite())return;
+  const items=updList().filter(isNum).filter(x=>{const r=rowByKey(x.u.key);return r&&r.vendor===v;});
+  let ok=0,bad=[],done=[];
+  const results=batch(()=>items.map(x=>({x,res:applyOne(x,null)})));
+  for(const {x,res} of results){if(res.ok){ok++;await removeUpd(x);if(res.completed)done.push(res.r.code);}else bad.push((res.r?res.r.code:'?')+': '+res.msg);}
+  paintBadge();
+  showToast('✔ '+ok+' update lag gaye'+(done.length?' · '+done.length+' design karigar ke yahan poore':'')+(bad.length?' · '+bad.length+' nahi lage — dekho':''),bad.length?'amber':'green',5000);
+  publishAll();draw();
+}
+async function reject(b,id){
+  if(!canWrite())return;const x=findUpd(b,id);if(!x)return;
+  const r=rowByKey(x.u.key);
+  audit('Karigar update rejected',(r?r.vendor+' · '+r.code:x.u.key)+': '+num2(x.u.n)+' ('+(x.u.via||'')+')');
+  if(r){meta().said[r.vendor]={at:Date.now(),text:'Update galat laga — dobara poochna hai',by:(_currentUser&&_currentUser.username)||''};}
+  await removeUpd(x);save();paintBadge();publishAll();draw();
+  showToast('↩ Update hata diya — change nahi hua. Calls mein "dobara poocho" aa gaya.','amber',4000);
+}
+async function dismissFlag(b,id){const x=findUpd(b,id);if(!x)return;await removeUpd(x);paintBadge();draw();}
+
+/* ───────────────────────── links ───────────────────────── */
+function newToken(){const a=new Uint8Array(24);crypto.getRandomValues(a);const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';return Array.from(a,x=>c[x%c.length]).join('');}
+async function makeLink(v){
+  if(!canWrite())return;
+  const old=linkOf(v);
+  if(old&&!confirm(v+' ka purana link band ho jayega (jo link unhe bheja tha wo kaam nahi karega). Naya banaye?'))return;
+  try{
+    if(old){await fbPatch('karigarLinks/'+old.t,{active:false});await fbDel('karigarWork/'+old.t);LINKS[old.t].active=false;}
+    const t=newToken();const rec={vendor:v,active:true,createdAt:Date.now(),createdBy:(_currentUser&&_currentUser.username)||''};
+    await fbPut('karigarLinks/'+t,rec);LINKS[t]=rec;
+    audit('Karigar link',v+': naya link banaya'+(old?' (purana band)':''));save();
+    await publishAll(true);showToast('🔗 '+v+' ka link ban gaya','green');draw();
+  }catch(e){showToast('Link nahi bana — net check karo','red');console.warn(e);}
+}
+async function revokeLink(v){
+  if(!canWrite())return;const l=linkOf(v);if(!l)return;
+  if(!confirm(v+' ka link band kar de? Unke phone par kaam dikhna band ho jayega.'))return;
+  try{await fbPatch('karigarLinks/'+l.t,{active:false});await fbDel('karigarWork/'+l.t);LINKS[l.t].active=false;audit('Karigar link',v+': link band kiya');save();draw();showToast('Link band ho gaya','amber');}
+  catch(e){showToast('Nahi hua — net check karo','red');}
+}
+function linkMsg(v){const l=linkOf(v);if(!l)return '';const url=PAGE_URL+'?t='+l.t;
+  return cap1(v)+'\nYe link pin karke rakho. Maal bane ya pipe na aaye to yahan bharo:\n'+url;}
+function remindMsg(v){const l=linkOf(v);if(!l)return '';return cap1(v)+'\nReminder: kitna maal bana, apne pinned link par bhar do.\n'+PAGE_URL+'?t='+l.t;}
+function copyText(t,btn){const done=()=>{if(btn){btn.textContent='✓ Copy ho gaya';}};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{prompt('Copy karo:',t);});else prompt('Copy karo:',t);}
+function copyMsg(v,btn){copyText(linkMsg(v),btn);}
+
+/* ── finished at the karigar, not yet at the factory (owner only) ── */
+const isOwner=()=>typeof _currentUser!=='undefined'&&!!_currentUser&&_currentUser.role==='owner';
+function madeList(){
+  const pend=pendFor(),nums=updList().filter(isNum);
+  return rows().filter(r=>!r.received&&r.total>0&&r.done+(pend[r.key]||0)>=r.total-1e-9).map(r=>{
+    const mine=nums.filter(x=>x.u.key===r.key);
+    const at=Math.max(0,...mine.map(x=>x.u.at||0),...(r.holder.kgLog||[]).map(l=>l.at||0));
+    return {r,at,unseen:mine.length>0};
+  }).sort((a,b)=>b.at-a.at);
+}
+function openVO(v){S.selectedVendor=v;S.vendorTypeFilter='';switchMain('vendor');render();}
+// he said "done" but it is not: the quantity goes back onto his link
+async function sendBack(key){
+  if(!canWrite())return;const r=rowByKey(key);if(!r)return;
+  if(!confirm(r.vendor+' · '+pipeTitle(r)+' — ye abhi nahi bana? Unke link par wapas aa jayega.'))return;
+  audit('Karigar update rejected',r.vendor+' · '+pipeTitle(r)+' ('+r.voId+'): "poora" wapas link par bheja');
+  const log=(r.holder.kgLog||[]).slice();let done=Number(r.holder.kgDone)||0;
+  while(log.length&&done>=r.total-1e-9)done=r2(done-log.pop().n);
+  r.holder.kgLog=log;r.holder.kgDone=Math.max(0,done);
+  for(const x of updList().filter(x=>isNum(x)&&x.u.key===key))await removeUpd(x);
+  save();paintBadge();await publishAll();draw();showToast('↩ Link par wapas bhej diya','amber');
+}
+function vMade(){
+  const L=madeList(),g={};L.forEach(x=>{(g[x.r.vendor]=g[x.r.vendor]||[]).push(x);});
+  let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">🏭 Karigar ke yahan ban gaya — factory aana baaki</div><div class="kg-sub">Ye sirf aapko dikhta hai. Isse vendor ya customer order <b>nahi badalta</b>. Maal factory pahunche to Vendor Orders mein ✓ lagao — tab ye yahan se apne aap hat jayega.</div>';
+  if(!L.length)h+='<div class="kg-eff" style="margin-top:10px">Abhi aisa koi design nahi.</div>';
+  Object.keys(g).sort().forEach(v=>{
+    h+='<div class="kg-oc"><div class="kg-fl" style="justify-content:space-between"><span><b>'+esc(v)+'</b> <span class="kg-sub">· '+g[v].length+' design</span></span><button class="kg-btn" onclick="KG.openVO(\''+esc(v).replace(/'/g,"\\'")+'\')">Vendor order kholo ↗</button></div>';
+    g[v].forEach(x=>{const r=x.r;
+      h+='<div class="kg-ib">'+thumb(r)+'<div><b>'+esc(pipeTitle(r))+'</b> <span class="kg-sub">'+esc(r.voId)+' · '+num2(r.total)+' '+esc(r.unit)+'</span><div>'+linkChips(r)+'</div><span class="kg-chip '+(x.unseen?'kg-o':'kg-g')+'">'+(x.unseen?'Naya — Review baaki':'Aapne dekh liya')+'</span> <span class="kg-sub">'+(x.at?'bataya '+new Date(x.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):'')+'</span></div><button class="kg-btn kg-rd" onclick="KG.sendBack(\''+esc(r.key)+'\')">↩ Nahi bana</button></div>';});
+    h+='</div>';
+  });
+  return h+'</div>';
+}
+
+/* ── pipe not received ── */
+function pipeText(v){const L=pipeList().filter(x=>x.r.vendor===v);return 'Pipe chahiye — '+cap1(v)+'\n'+L.map((x,i)=>(i+1)+'. '+pipeTitle(x.r)+' ('+x.r.voId+') — '+(x.r.sizes||num2(x.r.left)+' '+x.r.unit)).join('\n');}
+const pipeTitle=r=>!r.vn||r.vn==='Default'?r.code:(r.vn.indexOf(r.code)>=0?r.vn:r.code+' · '+r.vn);
+async function pipeDone(b,id){
+  if(!canWrite())return;const x=findUpd(b,id);if(!x)return;const r=rowByKey(x.u.key);
+  audit('Karigar pipe',(r?r.vendor+' · '+pipeTitle(r)+' ('+r.voId+')':x.u.key)+': pipe de diya');
+  await removeUpd(x);save();paintBadge();draw();showToast('✓ Pipe list se hata diya','green');
+}
+function vPipe(){
+  const L=pipeList();const g={};L.forEach(x=>{(g[x.r.vendor]=g[x.r.vendor]||[]).push(x);});
+  let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">📦 Pipe chahiye</div><div class="kg-sub">Karigar ne link par bataya ki in design ka pipe nahi aaya. Pipe de do to <b>"Pipe de diya"</b> dabao — karigar ke link se bhi nishaan hat jayega.</div>';
+  if(!L.length)h+='<div class="kg-eff" style="margin-top:10px">Abhi kisi ne pipe nahi maanga.</div>';
+  Object.keys(g).sort().forEach(v=>{
+    h+='<div class="kg-oc"><div class="kg-fl" style="justify-content:space-between"><span><b>'+esc(v)+'</b> <span class="kg-sub">· '+g[v].length+' design</span></span><button class="kg-btn" onclick="KG.pipeCopy(\''+esc(v).replace(/'/g,"\\'")+'\',this)">📋 List copy</button></div>';
+    g[v].forEach(x=>{const r=x.r,d=Math.floor((Date.now()-(x.u.at||Date.now()))/DAY);
+      h+='<div class="kg-ib">'+thumb(r)+'<div><b>'+esc(pipeTitle(r))+'</b> <span class="kg-sub">'+esc(r.voId)+' · baaki '+num2(r.left)+' '+esc(r.unit)+'</span><div class="kg-sub">Size: '+esc(r.sizes||'—')+'</div><span class="kg-chip '+(d>=2?'kg-r':'kg-o')+'">'+(d<=0?'Aaj bataya':d+' din se')+'</span></div><button class="kg-btn kg-gr" onclick="KG.pipeDone(\''+x.b+'\',\''+x.id+'\')">✓ Pipe de diya</button></div>';});
+    h+='</div>';
+  });
+  return h+'</div>';
+}
+
+/* ───────────────────────── caller entry (goes to REVIEW, not straight in) ──── */
+function entryModal(v){
+  if(!canWrite())return;
+  const pend=pendFor();
+  const rs=openRows().filter(r=>r.vendor===v&&r.issue!=='unit').map(r=>({...r,avail:r2(r.left-(pend[r.key]||0))})).filter(r=>r.avail>0);
+  const said=['Maal bana, update diya','Kal bhejega','Phone nahi utha','Kaarigar kam hain','Machine kharab','Maal / pipe nahi aaya'];
+  const m=document.getElementById('kg-modal');
+  m.innerHTML='<div class="kg-ov" onclick="if(event.target===this)KG.closeModal()"><div class="kg-modal"><h3>✍ '+esc(v)+' ka update (phone par poochkar)</h3><div class="kg-sub" style="margin-bottom:8px">Jo design bane uske saamne number likho (us design ki apni unit mein). Baaki khaali chhodo. Ye bhi pehle <b>Review</b> mein jaata hai — seedha order mein nahi lagta.</div><div class="kg-scroll" style="max-height:46vh">'+
+   (rs.map((r,i)=>'<div class="kg-ln" style="grid-template-columns:54px 1fr 150px">'+thumb(r)+'<div><b>'+esc(r.code)+'</b><div class="kg-sub">'+esc(r.voId)+' · baaki '+num2(r.avail)+' '+esc(r.unit)+'</div></div><div><input type="number" step="any" min="0" class="kg-in" id="kg-e'+i+'" data-key="'+esc(r.key)+'" data-max="'+r.avail+'" style="width:96px" placeholder="0"> <span class="kg-sub">'+esc(r.unit)+'</span></div></div>').join('')||'<div class="kg-sub">Koi khula kaam nahi.</div>')+
+   '</div><div class="kg-fl"><label>Kya bola?</label><select id="kg-said" class="kg-in">'+said.map(s=>'<option>'+s+'</option>').join('')+'</select></div><div id="kg-err" class="kg-err"></div><div class="kg-fl"><button class="kg-btn kg-gr" onclick="KG.saveEntry(\''+esc(v).replace(/'/g,"\\'")+'\')">Review mein bhejo</button><button class="kg-btn" onclick="KG.closeModal()">Band karo</button></div></div></div>';
+}
+async function saveEntry(v){
+  const ins=[...document.querySelectorAll('#kg-modal input[data-key]')];
+  const items=[];let bad='';
+  ins.forEach(i=>{const n=parseFloat(i.value);if(n>0){if(n>parseFloat(i.dataset.max)+1e-9)bad='Number baaki se zyada hai (laal box).';items.push({key:i.dataset.key,n:r2(n)});}});
+  const said=document.getElementById('kg-said').value;
+  if(bad){document.getElementById('kg-err').textContent=bad;return;}
+  if(!items.length&&!/nahi utha|kam hain|kharab|Kal|pipe/.test(said)){document.getElementById('kg-err').textContent='Kam se kam ek number bharo, ya "Kya bola?" mein wajah chuno.';return;}
+  const b=bucketOf(v),sid='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),now=Date.now(),by=(_currentUser&&_currentUser.username)||'';
+  const patch={};items.forEach((it,i)=>patch[sid+'_'+i]={key:it.key,n:it.n,at:now,via:'caller',by});
+  try{
+    if(Object.keys(patch).length){await fbPatch('karigarUpdates/'+b,patch);UPD[b]=Object.assign(UPD[b]||{},patch);}
+    meta().said[v]={at:now,text:said,by};save();
+    closeModal();paintBadge();draw();showToast('📥 '+items.length+' update Review mein gaya','green');
+  }catch(e){document.getElementById('kg-err').textContent='Net nahi — dobara try karo.';}
+}
+function closeModal(){const m=document.getElementById('kg-modal');if(m)m.innerHTML='';}
+
+/* ───────────────────────── UI ───────────────────────── */
+function thumb(r){
+  if(!r.img)return '<div class="kg-th kg-none">PHOTO NAHI</div>';
+  return '<img class="kg-th" loading="lazy" src="'+esc(r.img)+'" onclick="KG.lb(\''+esc(r.img)+'\')" onerror="this.style.visibility=\'hidden\'">';
+}
+function lb(u){document.getElementById('kg-modal').innerHTML='<div class="kg-lb" onclick="KG.closeModal()"><img src="'+esc(u)+'"></div>';}
+const linkChips=r=>r.srcs.length?r.srcs.map(s=>'<span class="kg-chip kg-p">'+esc(s.o)+'</span> <span class="kg-sub">'+esc(s.c)+'</span>').join(' '):'<span class="kg-chip kg-n">Stock / seedha</span>';
+const issueChip=r=>r.issue==='photo'?'<span class="kg-chip kg-r">⚠ photo nahi</span>':r.issue==='unit'?'<span class="kg-chip kg-r">⚠ unit set karo</span>':'';
+function tabs(){
+  const n=nReview();
+  const T=[['board','1. Kiske paas kitna kaam'],['review','2. Review'+(n?' ('+n+')':'')],['made','🏭 Ban gaya'+(madeList().length?' ('+madeList().length+')':'')],['pipe','📦 Pipe chahiye'+(pipeList().length?' ('+pipeList().length+')':'')],['queue','🗓 Kaam ka kram'],['vo','3. Vendor order-wise'],['ai','4. 🤖 Kisko kya do'],['calls','5. Reminder'],['links','6. 🔗 Links']];
+  return '<div class="kg-pills">'+T.map(t=>'<button class="kg-pill'+(sub===t[0]?' on':'')+'" onclick="KG.go(\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div>';
+}
+function roBanner(){return (typeof _readOnly!=='undefined'&&_readOnly)?'<div class="kg-warn">🔒 Read-only mode — dekh sakte ho, par approve / link / update likhne ke liye edit access chahiye.</div>':'';}
+function gate(){const t=document.querySelector('.main-tab[data-view="ktrack"]');if(t)t.style.display=isOwner()?'':'none';}
+setInterval(gate,1000);
+function draw(){
+  const el=document.getElementById('view-ktrack');if(!el)return;
+  if(!isOwner()){el.innerHTML='';return;}
+  const fn={board:vBoard,review:vReview,pipe:vPipe,made:vMade,queue:vQueue,vo:vVO,ai:vAI,calls:vCalls,links:vLinks}[sub]||vBoard;
+  let h;try{h=fn();}catch(e){console.error('[KG] draw error',e);h='<div class="kg-warn">Kuch gadbad hui — page refresh karo. ('+esc(e.message)+')</div>';}
+  const sc=window.scrollY;el.innerHTML=injectStyle()+tabs()+roBanner()+h+'<div id="kg-modal"></div>';window.scrollTo(0,sc);
+}
+function injectStyle(){return '';}
+(function(){const s=document.createElement('style');s.id='kg-style';s.textContent="\n.kg-pills{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}\n.kg-pill{padding:7px 13px;border-radius:20px;border:1.5px solid #D0CCF5;background:#fff;color:#534AB7;font-weight:600;font-size:12px;cursor:pointer;font-family:inherit}\n.kg-pill.on{background:#534AB7;color:#fff;border-color:#534AB7}\n#view-ktrack{padding:0 14px 40px;max-width:1180px;margin:0 auto}\n.kg-card{background:#fff;border:1px solid #E8E6F8;border-radius:14px;padding:14px;margin-bottom:12px}\n.kg-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}\n.kg-stat{background:#fff;border:1px solid #E8E6F8;border-radius:12px;padding:10px 12px}.kg-stat b{display:block;font-size:22px;color:#534AB7}.kg-stat span{font-size:11px;color:#777}\n.kg-row{display:grid;grid-template-columns:150px 1fr 110px 110px 130px 30px;gap:10px;align-items:center;padding:10px 4px;border-top:1px solid #F0EEFA;cursor:pointer}\n.kg-row.kg-hd{border-top:none;font-size:11px;color:#888;font-weight:600;cursor:default;padding-top:0}\n.kg-row:hover:not(.kg-hd){background:#FAF9FF}\n.kg-ld{height:16px;border-radius:6px;background:#ECEAFA;overflow:hidden}.kg-ld i{display:block;height:100%;background:#7F77DD}\n.kg-bar{height:12px;border-radius:5px;background:#ECEAFA;overflow:hidden}.kg-bar i{display:block;height:100%;background:#4CAF50;border-radius:5px}\n.kg-chip{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}\n.kg-g{background:#E8F5E9;color:#1B5E20}.kg-o{background:#FFF3E0;color:#BF360C}.kg-r{background:#FDECEA;color:#B71C1C}.kg-n{background:#F1EFE8;color:#444}.kg-p{background:#EEEDFE;color:#3C3489}.kg-y{background:#FFF8E1;color:#8A5A00}\n.kg-sub{font-size:11px;color:#777;line-height:1.45}\n.kg-btn{border:1.5px solid #D0CCF5;background:#fff;color:#534AB7;font-weight:600;font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer;font-family:inherit}\n.kg-btn.kg-pr{background:#534AB7;color:#fff;border-color:#534AB7}.kg-btn.kg-gr{background:#2E7D32;color:#fff;border-color:#2E7D32}.kg-btn.kg-rd{color:#B71C1C;border-color:#E9A5A4}\n.kg-in{font-family:inherit;font-size:13px;padding:6px 8px;border:1.5px solid #D0CCF5;border-radius:8px;background:#fff;color:#1a1750}\n.kg-nbox{width:84px;font-weight:700}\n.kg-fl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}.kg-fl label{font-size:12px;color:#555;min-width:88px}\n.kg-lines{background:#FAF9FF;border-radius:10px;padding:8px 10px;margin:0 0 6px;border:1px solid #ECEAFA}\n.kg-scroll{max-height:400px;overflow:auto;padding-right:4px}\n.kg-ln{display:grid;grid-template-columns:58px 1.1fr 1fr 1.2fr;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #ECEAFA}.kg-ln:first-child{border-top:none}\n.kg-th{width:54px;height:54px;border-radius:8px;object-fit:cover;border:1px solid #D0CCF5;background:#EEEDFE;cursor:zoom-in}\n.kg-th.kg-lg{width:96px;height:96px}\n.kg-none{display:flex;align-items:center;justify-content:center;background:#FDECEA;color:#B71C1C;font-size:9px;font-weight:700;text-align:center;cursor:default;border-color:#E9A5A4}\n.kg-eff{background:#F1F8E9;border:1px solid #C5E1A5;color:#33691E;border-radius:8px;padding:6px 10px;font-size:11px;margin-top:5px;line-height:1.5}\n.kg-eff.kg-bad{background:#FDECEA;border-color:#E9A5A4;color:#B71C1C}\n.kg-warn{background:#FFF3E0;border:1px solid #FFCC80;color:#8A4B00;border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:10px}\n.kg-ib{border:1.5px solid #E8E6F8;border-radius:12px;padding:10px;margin:8px 0;display:grid;grid-template-columns:70px 1fr auto;gap:12px;align-items:center;background:#fff}\n.kg-ib .kg-th{width:70px;height:70px}\n.kg-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;margin:4px 0}.kg-arrow{color:#999;font-weight:700}\n.kg-oc{border-top:1px solid #F0EEFA;padding:10px 0}\n.kg-vh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}\n.kg-sg{border:1.5px solid #D0CCF5;border-radius:14px;padding:12px;margin:10px 0;display:grid;grid-template-columns:96px 1fr;gap:14px;background:#fff}\n.kg-opt{border:1.5px solid #E8E6F8;border-radius:10px;padding:8px 10px;margin-top:7px;font-size:12.5px;line-height:1.5}.kg-opt.best{border-color:#4CAF50;background:#F6FBF6}\n.kg-ai{display:inline-block;background:linear-gradient(135deg,#7F77DD,#534AB7);color:#fff;font-size:10px;font-weight:700;border-radius:5px;padding:1px 6px;margin-right:4px}\n.kg-ov{position:fixed;inset:0;background:rgba(20,15,60,.5);display:flex;align-items:center;justify-content:center;z-index:9000;padding:14px}\n.kg-modal{background:#fff;border-radius:14px;padding:18px;max-width:620px;width:100%;max-height:92vh;overflow:auto}.kg-modal h3{font-size:16px;margin-bottom:10px;color:#3C3489}\n.kg-lb{background:rgba(0,0,0,.9);position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center}.kg-lb img{max-width:96vw;max-height:94vh;border-radius:10px}\n.kg-err{color:#B71C1C;font-size:12px;font-weight:600}\n@media(max-width:760px){.kg-row{grid-template-columns:1fr 1fr}.kg-ln{grid-template-columns:54px 1fr}.kg-ib{grid-template-columns:60px 1fr}.kg-ib>:last-child{grid-column:1/-1}.kg-sg{grid-template-columns:1fr}}\n";document.head.appendChild(s);})();
+function go(s){sub=s;if(s==='ai'&&!SIMILAR)loadSimilar();draw();window.scrollTo(0,0);}
+function vBoard(){
+  const st=vendorStats();const list=Object.values(st).sort((a,b)=>b.pcs-a.pcs);
+  const act=list.filter(s=>s.lines>0);
+  const tot=act.reduce((a,s)=>a+s.pcs,0),totL=act.reduce((a,s)=>a+s.lines,0),mx=Math.max(1,...act.map(s=>s.pcs));
+  const noimg=act.reduce((a,s)=>a+s.noimg,0),nounit=act.reduce((a,s)=>a+s.nounit,0);
+  let h='<div class="kg-stats"><div class="kg-stat"><b>'+list.length+'</b><span>Karigar</span></div><div class="kg-stat"><b>'+num(totL)+'</b><span>Khule design lines</span></div><div class="kg-stat"><b>'+num(tot)+'</b><span>Kul pieces baaki</span></div><div class="kg-stat"><b>'+list.filter(s=>!s.lines).length+'</b><span>Khaali (koi kaam nahi)</span></div><div class="kg-stat" style="cursor:pointer" onclick="KG.go(\'review\')"><b>'+nReview()+'</b><span>Review baaki →</span></div></div>';
+  h+='<div class="kg-card"><div class="kg-sub" style="margin-bottom:6px">Sirf yeh dikhata hai ki <b>abhi kiske paas kitna kaam laga hai</b> (design lines aur pieces) — taaki aap barabari se tay karo. Koi capacity / din / free-date nahi. Pieces mein: jotta = 4, pair = 2 (aapke Masters → Units se).'+(nounit?' <b style="color:#B71C1C">'+nounit+' line ki unit set nahi hai — Masters → Units mein set karo, tab tak ye pieces mein nahi gini.</b>':'')+'</div>';
+  h+='<div class="kg-row kg-hd"><span>Karigar</span><span>Pieces baaki</span><span>Design lines</span><span>Share</span><span>Last update</span><span></span></div>';
+  list.forEach(s=>{
+    const sh=tot?Math.round(s.pcs/tot*100):0,o=openK[s.name];
+    h+='<div class="kg-row" onclick="KG.tog(\''+esc(s.name).replace(/'/g,"\\'")+'\')"><span><b>'+esc(s.name)+'</b></span><span><div class="kg-ld"><i style="width:'+(s.pcs?Math.max(2,s.pcs/mx*100):0)+'%"></i></div><div class="kg-sub"><b>'+num(s.pcs)+'</b> pcs</div></span><span><b>'+s.lines+'</b> <span class="kg-sub">lines'+(s.noimg?' · <span style="color:#B71C1C">'+s.noimg+' bina photo</span>':'')+'</span></span><span>'+(s.lines?sh+'% of kul':'<span class="kg-chip kg-p">Khaali</span>')+'</span><span>'+lastChip(s)+'</span><span>'+(o?'▲':'▼')+'</span></div>';
+    if(o){
+      const F=filt[s.name]||'all';const pend=pendFor();
+      const ls=s.rows.filter(r=>F==='all'||(F==='photo'&&r.issue==='photo')||(F==='rev'&&pend[r.key]));
+      h+='<div class="kg-lines"><div class="kg-fl" style="margin-top:0"><span class="kg-chip '+(F==='all'?'kg-p':'kg-n')+'" style="cursor:pointer" onclick="KG.flt(\''+esc(s.name).replace(/'/g,"\\'")+'\',\'all\')">Sab '+s.rows.length+'</span><span class="kg-chip '+(F==='rev'?'kg-p':'kg-n')+'" style="cursor:pointer" onclick="KG.flt(\''+esc(s.name).replace(/'/g,"\\'")+'\',\'rev\')">Review baaki</span>'+(s.noimg?'<span class="kg-chip kg-r" style="cursor:pointer" onclick="KG.flt(\''+esc(s.name).replace(/'/g,"\\'")+'\',\'photo\')">⚠ Bina photo '+s.noimg+'</span>':'')+'</div>';
+      if(s.noimg)h+='<div class="kg-eff kg-bad">⚠ '+s.noimg+' line mein photo (cloud par) nahi hai — karigar ko ye <b>bina photo</b> ke dikhengi. Vendor Orders mein photo lagao to pehchan aasaan hogi.</div>';
+      h+='<div class="kg-scroll">'+(ls.map(r=>{const pc=Math.min(100,r.done/r.total*100);return '<div class="kg-ln">'+thumb(r)+'<div><b>'+esc(r.code)+'</b> '+(pend[r.key]?'<span class="kg-chip kg-p">📥 review</span>':'')+' '+issueChip(r)+'<div class="kg-sub">'+esc(r.name)+'</div></div><div>'+esc(r.voId)+'<div>'+linkChips(r)+'</div></div><div><div class="kg-bar"><i style="width:'+pc+'%"></i></div><div class="kg-sub">'+num2(r.total)+' '+esc(r.unit)+(r.done?' · '+num2(r.done)+' bana':' · abhi 0')+'</div></div></div>';}).join('')||'<div class="kg-sub" style="padding:6px">Koi line nahi.</div>')+'</div>';
+      h+='<div class="kg-fl" style="margin-top:8px"><button class="kg-btn" onclick="KG.entry(\''+esc(s.name).replace(/'/g,"\\'")+'\')">✍ Update likho (phone par poochkar)</button><button class="kg-btn" onclick="KG.go(\'links\')">🔗 Link</button></div></div>';
+    }
+  });
+  return h+'</div>';
+}
+function vReview(){
+  const items=updList();const nums=items.filter(isNum),flags=items.filter(x=>x.u.type==='flag');
+  let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">📥 Updates review — pehle aap dekho, phir hi app mein lagega</div><div class="kg-sub">Karigar ke link se aaye aur caller ke likhe — <b>dono</b> yahin aate hain. Ye sirf tracker ka hisaab hai — vendor / customer order kabhi apne aap nahi badalta. Number galat lage to box mein badal ke "Sahi hai" dabao.</div>';
+  if(!nums.length&&!flags.length)h+='<div class="kg-eff" style="margin-top:10px">Abhi kuch review ke liye nahi hai.</div>';
+  flags.forEach(x=>{const v=LINKS[x.b]?LINKS[x.b].vendor:'?';const t={kam:'👷 Kaarigar kam hain',mach:'🔧 Machine kharab',maal:'📦 Maal / pipe nahi aaya'}[x.u.flag]||x.u.flag;
+    h+='<div class="kg-ib" style="grid-template-columns:1fr auto"><div><b>'+esc(v)+'</b> ne bataya: <span class="kg-chip kg-o">'+t+'</span> <span class="kg-sub">'+new Date(x.u.at).toLocaleString('en-IN')+'</span></div><button class="kg-btn" onclick="KG.dismiss(\''+x.b+'\',\''+x.id+'\')">Dekh liya</button></div>';});
+  const g={};nums.forEach(x=>{const r=rowByKey(x.u.key);const v=r?r.vendor:(LINKS[x.b]?LINKS[x.b].vendor:'(pata nahi)');(g[v]=g[v]||[]).push({...x,r});});
+  Object.keys(g).sort().forEach(v=>{
+    h+='<div class="kg-oc"><div class="kg-fl" style="justify-content:space-between"><span><b>'+esc(v)+'</b> <span class="kg-sub">· '+g[v].length+' line</span></span><button class="kg-btn kg-gr" onclick="KG.approveV(\''+esc(v).replace(/'/g,"\\'")+'\')">✔ '+esc(cap1(v.split(' ')[0]))+' ke sab '+g[v].length+' sahi hain</button></div>';
+    g[v].forEach(x=>{
+      const r=x.r,n=Number(x.u.n);
+      if(!r){h+='<div class="kg-ib" style="grid-template-columns:1fr auto"><div><b>Line nahi mili</b> <span class="kg-sub">(vendor order se hat gayi ya green ho chuki)</span></div><button class="kg-btn kg-rd" onclick="KG.reject(\''+x.b+'\',\''+x.id+'\')">Hata do</button></div>';return;}
+      const after=r.done+n,full=after>=r.total-1e-9;
+      h+='<div class="kg-ib">'+thumb(r)+'<div><b>'+esc(r.code)+'</b> <span class="kg-sub">'+esc(r.voId)+' · '+(x.u.via==='caller'?'📞 caller ('+esc(x.u.by||'')+')':'📱 karigar ne bheja')+'</span>'
+       +'<div class="kg-flow"><span class="kg-chip kg-n">Abhi: '+num2(r.done)+' / '+num2(r.total)+' '+esc(r.unit)+'</span><span class="kg-arrow">→</span><span class="kg-chip '+(full?'kg-g':'kg-y')+'">+ <input class="kg-in kg-nbox" id="kg-n-'+x.id+'" type="number" step="any" value="'+n+'"> '+esc(r.unit)+'</span></div>'
+       +(full?'<div class="kg-eff">Karigar ke yahan <b>poora</b> — "Ban gaya" list mein rahega. Vendor / customer order <b>nahi badlega</b>; maal factory pahunche tab ✓ aap lagao.</div>':'<div class="kg-sub">Abhi poora nahi — sirf tracker mein progress badhegi.</div>')
+       +'</div><div class="kg-fl" style="flex-direction:column;align-items:stretch;margin:0"><button class="kg-btn kg-gr" onclick="KG.approve(\''+x.b+'\',\''+x.id+'\')">Sahi hai</button><button class="kg-btn kg-rd" onclick="KG.reject(\''+x.b+'\',\''+x.id+'\')">Galat hai</button></div></div>';
+    });
+    h+='</div>';
+  });
+  return h+'</div>';
+}
+let qV='',qNames=[],qKeys=[];
+function vQueue(){
+  const st=vendorStats();const names=Object.keys(st).filter(n=>st[n].lines>0).sort((a,b)=>st[b].lines-st[a].lines);
+  qNames=names;
+  if(!qV||!st[qV]||!st[qV].lines)qV=names[0]||'';
+  let h='<div class="kg-card"><div style="font-weight:700">🗓 Kaam ka kram — karigar kaunsa design kab karega</div><div class="kg-sub" style="margin:3px 0 8px">Karigar ko apne phone par isi kram mein (1, 2, 3…) dikhega. <b>Number badal kar</b> ya ▲▼ se design aage-peeche karo. Chaho to har design ki <b>"Kab tak"</b> date likho — wahi date customer ko bataane mein kaam aayegi. Kuch apne aap tay nahi hota.</div>';
+  h+='<div class="kg-fl" style="margin:0 0 10px">'+names.map((n,i)=>'<span class="kg-chip '+(n===qV?'kg-p':'kg-n')+'" style="cursor:pointer;padding:5px 10px" onclick="KG.qv('+i+')">'+esc(cap1(n))+' ('+st[n].lines+')</span>').join('')+'</div>';
+  const L=qV?qList(qV):[];qKeys=L.map(r=>r.key);
+  if(!L.length)h+='<div class="kg-eff">Koi line nahi.</div>';
+  const todayS=new Date().toISOString().slice(0,10);
+  L.forEach((r,i)=>{
+    const late=r.due&&r.due<todayS;
+    h+='<div class="kg-ib" style="grid-template-columns:58px 54px 1fr 150px 80px"><input class="kg-in" type="number" min="1" value="'+(i+1)+'" style="width:54px;text-align:center;font-weight:800" onchange="KG.qm('+i+',this.value)">'+thumb(r)
+     +'<div><b>'+esc(r.code)+'</b> <span class="kg-sub">'+esc(r.voId)+' · baaki '+num2(r.left)+' '+esc(r.unit)+'</span><div>'+linkChips(r)+'</div></div>'
+     +'<div><div class="kg-sub">Kab tak</div><input class="kg-in" type="date" value="'+esc(r.due)+'" style="'+(late?'border-color:#E24B4A':'')+'" onchange="KG.qd('+i+',this.value)"></div>'
+     +'<div class="kg-fl" style="margin:0"><button class="kg-btn" onclick="KG.qs('+i+',-1)">▲</button><button class="kg-btn" onclick="KG.qs('+i+',1)">▼</button></div></div>';
+  });
+  return h+'</div>';
+}
+function vVO(){
+  const g={};rows().forEach(r=>{(g[r.voId]=g[r.voId]||{vendor:r.vendor,start:r.voStart,L:[]}).L.push(r);});
+  const ids=Object.keys(g).filter(id=>g[id].L.some(r=>!r.received)).sort((a,b)=>(parseInt(b.replace(/\D/g,''))||0)-(parseInt(a.replace(/\D/g,''))||0));
+  const linked=ids.filter(i=>g[i].L.some(r=>r.srcs.length)).length;
+  const pend=pendFor();
+  let h='<div class="kg-card"><div style="font-weight:700;margin-bottom:4px">Vendor order-wise progress</div><div class="kg-sub">Order se link <b>vendor order</b> ke through hi hota hai. Har vendor order: kis karigar ke paas, kitne design poore, aur kis customer order ke liye — ya <span class="kg-chip kg-n">Stock / seedha</span>. '+ids.length+' khule vendor orders: '+linked+' customer se jude, '+(ids.length-linked)+' stock/seedha.</div>';
+  ids.slice(0,voMore).forEach(id=>{
+    const o=g[id],L=o.L,t=L.reduce((a,x)=>a+x.total*(x.per||1),0),d=L.reduce((a,x)=>a+(x.received?x.total:Math.min(x.total,x.done))*(x.per||1),0),p=t?Math.round(d/t*100):0,nr=L.filter(x=>x.received).length;
+    const cos=[...new Set(L.flatMap(x=>x.srcs.map(s=>s.o+' '+s.c)))];
+    h+='<div class="kg-oc"><div class="kg-vh"><span><b>'+esc(id)+'</b> · '+esc(cap1(o.vendor))+' · '+(cos.length?cos.map(c=>'<span class="kg-chip kg-p">'+esc(c)+'</span>').join(' '):'<span class="kg-chip kg-n">Stock / seedha</span>')+'</span><span><span class="kg-chip kg-g">'+nr+' / '+L.length+' design poore</span> <span class="kg-chip '+(p>=100?'kg-g':'kg-p')+'">'+p+'%</span></span></div><div class="kg-bar" style="margin-top:5px"><i style="width:'+p+'%"></i></div>';
+    L.slice(0,6).forEach(x=>{h+='<div class="kg-ln" style="grid-template-columns:48px 90px 1fr 1.2fr;padding:5px 0">'+thumb(x)+'<b>'+esc(x.code)+'</b><span class="kg-sub">'+num2(x.total)+' '+esc(x.unit)+'</span><div>'+(x.received?'<span class="kg-chip kg-g">✅ Received</span>':(x.done>=x.total?'<span class="kg-chip kg-o">🏭 Karigar ke yahan ban gaya</span>':x.done?'<span class="kg-chip kg-y">🟡 '+num2(x.done)+' / '+num2(x.total)+' '+esc(x.unit)+'</span>':'<span class="kg-chip kg-n">⏳ abhi nahi</span>'))+(pend[x.key]?' <span class="kg-chip kg-p">📥 review</span>':'')+'</div></div>';});
+    if(L.length>6)h+='<div class="kg-sub">+ '+(L.length-6)+' aur lines</div>';
+    h+='</div>';
+  });
+  if(ids.length>voMore)h+='<div class="kg-fl"><button class="kg-btn" onclick="KG.more(\'vo\')">Aur dikhao ('+(ids.length-voMore)+' baaki)</button></div>';
+  return h+'</div>';
+}
+/* ── AI suggestions: history + look-alike + load. Suggestions only. ── */
+async function loadSimilar(){try{const r=await fetch(SIMILAR_URL);if(r.ok){SIMILAR=await r.json();if(sub==='ai')draw();}else SIMILAR={};}catch(e){SIMILAR={};}}
+function candidates(){
+  const g={};
+  btAllRows().forEach(r=>{
+    if(r.varietyId||!btPoolable(r)||r.holder.assignedVendor)return;
+    const per=_unitPieces(r.unit);
+    const c=g[r.code]||(g[r.code]={code:r.code,name:r.name,img:'',pcs:0,unknown:0,rows:[]});
+    const q=btSum(r.sizes);
+    if(per)c.pcs+=q*per;else c.unknown+=q;
+    c.rows.push({o:r.orderLabel,c:r.client,pcs:per?q*per:0});
+    if(!c.img){for(const im of (r.images||[])){const s=httpsImg(im);if(s){c.img=s;break;}}}
+  });
+  return Object.values(g).filter(c=>c.pcs>0||c.unknown>0).sort((a,b)=>(b.rows.length-a.rows.length)||(b.pcs-a.pcs));
+}
+function loadTxt(st,n){const s=st[n];return s?'<b>'+s.lines+'</b> lines · <b>'+num(s.pcs)+'</b> pcs abhi':'—';}
+function aiOptions(c,st){
+  const known=new Set(Object.keys(st));const o=[];
+  const hist=_khHistory()[_khKey(c.code,'')]||[];const cnt={};hist.forEach(e=>{if(known.has(e.vendor))cnt[e.vendor]=(cnt[e.vendor]||0)+1;});
+  const hv=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+  hv.slice(0,2).forEach((v,i)=>o.push({n:v,tag:i?'':'best',why:'Ye design pehle <b>'+cnt[v]+' baar</b> bana chuka hai. Abhi inke paas: '+loadTxt(st,v)+'.'}));
+  if(!hv.length&&SIMILAR&&SIMILAR[c.code]){
+    const m={};
+    SIMILAR[c.code].forEach(x=>{const h2=_khHistory()[_khKey(x.c,'')];if(!h2||!h2.length)return;const v=h2[0].vendor;if(!known.has(v))return;(m[v]=m[v]||[]).push(x);});
+    Object.keys(m).slice(0,2).forEach(v=>o.push({n:v,tag:o.length?'':'best',why:'<span class="kg-ai">AI</span>Is code ka koi record nahi, par dikhne mein milte design bana chuka: '+m[v].slice(0,3).map(x=>'<b>'+esc(x.c)+'</b> ('+x.s+'% milta)').join(', ')+'. Abhi inke paas: '+loadTxt(st,v)+'.'}));
+  }
+  const lite=Object.values(st).filter(s=>!o.some(x=>x.n===s.name)).sort((a,b)=>a.pcs-b.pcs)[0];
+  if(lite)o.push({n:lite.name,tag:'bal',why:'Kam load waala: abhi inke paas '+loadTxt(st,lite.name)+'. '+((hv.length||o.length)?'(Ye design inhone pehle nahi banaya — pehli baar hoga.)':'')});
+  return o.slice(0,3);
+}
+function vAI(){
+  const st=vendorStats();const act=Object.values(st).sort((a,b)=>b.pcs-a.pcs);const most=act[0];const idle=act.filter(s=>!s.lines).map(s=>cap1(s.name));
+  const C=candidates();const multi=C.filter(c=>c.rows.length>1).length;
+  let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">🤖 Kisko kya do — sujhav</div><div class="kg-sub" style="margin-top:3px">Sirf <b>sujhav</b> — kuch apne aap assign nahi hota. "Pooling mein banao" dabate ho tab hi Pooling screen khulti hai, vendor order aap hi banate ho. Capacity ka koi hisaab nahi — bas "kisne pehle banaya", "milta-julta design" aur "abhi kitna kaam laga hai".</div>'+(most?'<div class="kg-eff" style="margin-top:8px">📊 Abhi sabse zyada: <b>'+esc(cap1(most.name))+'</b> ('+most.lines+' lines, '+num(most.pcs)+' pcs). '+(idle.length?'Khaali: <b>'+idle.join(', ')+'</b>.':'')+'</div>':'')+'</div>';
+  h+='<div class="kg-card"><div style="font-weight:700">Kaise sochta hai?</div><div class="kg-sub" style="line-height:1.7">① <b>Pehle ka record</b> (aapka "Karigar History") — jisne ye design banaya wo pehle.<br>② <b>Ek hi design, kai customers</b> — sab ek karigar ko ek saath (pooling).<br>③ <b>Naya design</b> — <span class="kg-ai">AI</span> aapke design-search ke descriptions se milte-julte purane design dhundhta hai'+(SIMILAR&&Object.keys(SIMILAR).length?'':' (abhi ye list load nahi hui)')+'.<br>④ <b>Kam load waala</b> bhi option mein dikhta hai taaki aap tulna kar sako.<br>Asli numbers: '+C.length+' design codes abhi kisi karigar ko nahi diye, jinme '+multi+' ko 2+ customers ne manga hai.</div></div>';
+  h+='<div style="font-weight:700;margin:10px 0 2px">Pooling ke mauke (asli data)</div>';
+  C.slice(0,aiMore).forEach((c,ci)=>{
+    const ops=aiOptions(c,st);const sel=aiSel[c.code]!=null?aiSel[c.code]:0;const pick=ops[sel];
+    h+='<div class="kg-sg">'+(c.img?'<img class="kg-th kg-lg" src="'+esc(c.img)+'" onclick="KG.lb(\''+esc(c.img)+'\')">':'<div class="kg-th kg-lg kg-none">PHOTO NAHI</div>')+'<div><div class="kg-fl" style="margin:0;justify-content:space-between"><span><b style="font-size:17px">'+esc(c.code)+'</b> <span class="kg-sub">'+esc(c.name)+'</span></span><span class="kg-chip kg-p">'+esc(btFamilyOf(c.code,c.name))+'</span></div>'
+     +'<div style="margin:3px 0 4px"><span class="kg-chip kg-g">'+num(c.pcs)+' pcs kul</span> '+(c.rows.length>1?'<span class="kg-chip kg-o">'+c.rows.length+' customers ne manga</span>':'<span class="kg-chip kg-n">1 customer</span>')+(c.unknown?' <span class="kg-chip kg-r">unit set nahi: '+num(c.unknown)+'</span>':'')+' <span class="kg-sub">'+c.rows.map(r=>esc(r.o)+' '+esc(r.c)+' ('+num(r.pcs)+')').join(' · ')+'</span></div>';
+    ops.forEach((o,oi)=>{h+='<div class="kg-opt'+(oi===sel?' best':'')+'" style="cursor:pointer" onclick="KG.sel(\''+esc(c.code).replace(/'/g,"\\'")+'\','+oi+')"><b>'+(oi===sel?'✔ ':'')+esc(cap1(o.n))+'</b> '+(o.tag==='best'?'<span class="kg-chip kg-g">Sabse sahi</span>':o.tag==='bal'?'<span class="kg-chip kg-p">Kam load</span>':'')+'<div>'+o.why+'</div></div>';});
+    if(pick)h+='<div class="kg-fl"><button class="kg-btn kg-pr" onclick="KG.pool(\''+esc(c.code).replace(/'/g,"\\'")+'\',\''+esc(pick.n).replace(/'/g,"\\'")+'\')">🧲 Pooling mein banao → '+esc(cap1(pick.n))+'</button><button class="kg-btn" onclick="KG.split(\''+esc(c.code).replace(/'/g,"\\'")+'\')">Kai karigar mein baanto…</button></div>';
+    h+='</div></div>';
+  });
+  if(C.length>aiMore)h+='<div class="kg-fl"><button class="kg-btn" onclick="KG.more(\'ai\')">Aur dikhao ('+(C.length-aiMore)+' baaki)</button></div>';
+  return h;
+}
+function pool(code,vendor){
+  btPoolSetMode('karigar');switchMain('pooling');btPoolSearch(code);
+  setTimeout(()=>{const i=document.getElementById('pool-vendor');if(i)i.value=vendor;},80);
+}
+let _sp=null;
+function split(code){const c=candidates().find(x=>x.code===code);if(!c)return;_sp={c,q:{}};spDraw();}
+function spDraw(){
+  const st=vendorStats();const c=_sp.c;const used=Object.values(_sp.q).reduce((a,b)=>a+(+b||0),0);
+  document.getElementById('kg-modal').innerHTML='<div class="kg-ov" onclick="if(event.target===this)KG.closeModal()"><div class="kg-modal"><h3>'+esc(c.code)+' — '+num(c.pcs)+' pcs kisko kitna?</h3><div class="kg-sub">Aap tay karo. Saath mein dikhta hai har karigar ke paas pehle se kitna hai aur ye dene ke baad kitna ho jayega. (Ye sirf hisaab hai — vendor order Pooling se banta hai.)</div><span class="kg-chip '+(used===c.pcs?'kg-g':'kg-o')+'">Bacha: '+num(c.pcs-used)+' pcs</span>'
+   +Object.values(st).sort((a,b)=>a.pcs-b.pcs).map(s=>{const q=+(_sp.q[s.name]||0);return '<div class="kg-fl"><b style="min-width:130px">'+esc(cap1(s.name))+'</b><span class="kg-sub" style="min-width:150px">Abhi: '+s.lines+' lines · '+num(s.pcs)+' pcs</span><input type="number" class="kg-in" style="width:90px" value="'+(q||'')+'" placeholder="0" onchange="KG.spq(\''+esc(s.name).replace(/'/g,"\\'")+'\',this.value)">'+(q?'<span class="kg-chip kg-p">baad mein: '+num(s.pcs+q)+' pcs</span>':'')+'</div>';}).join('')
+   +'<div class="kg-fl"><button class="kg-btn" onclick="KG.closeModal()">Band karo</button></div></div></div>';
+}
+function vCalls(){
+  const st=vendorStats();const dayStart=new Date(new Date().toDateString()).getTime();
+  const since=dayStart-(REMIND_DAYS-1)*DAY;
+  const L=Object.values(st).filter(s=>s.lines>0).filter(s=>!(s.last>=since));
+  const done=Object.values(st).filter(s=>s.lines>0&&s.last>=since).length;
+  let h='<div class="kg-card"><div style="font-weight:700">Reminder — '+L.length+' karigar se '+REMIND_DAYS+' din se update nahi <span class="kg-sub">('+done+' ka aa chuka)</span></div><div class="kg-sub" style="margin-bottom:6px">"Reminder copy" karke unki WhatsApp chat mein paste karo. Ya phone karke yahin number bharo — wo bhi Review mein jaata hai.</div>';
+  if(!L.length)h+='<div class="kg-eff">Sabka update aa gaya 🎉</div>';
+  L.sort((a,b)=>a.last-b.last).forEach(s=>{const sd=meta().said[s.name];
+    h+='<div class="kg-oc"><div class="kg-fl" style="justify-content:space-between"><span><b>'+esc(s.name)+'</b> <span class="kg-sub">· '+s.lines+' lines · '+num(s.pcs)+' pcs baaki</span></span>'+lastChip(s)+'</span></div><div class="kg-sub">'+(sd?'Pichli baar ('+new Date(sd.at).toLocaleDateString('en-IN')+') bola: “'+esc(sd.text)+'”':'Pehle koi record nahi')+'</div><div class="kg-fl"><button class="kg-btn kg-gr" onclick="KG.entry(\''+esc(s.name).replace(/'/g,"\\'")+'\')">✍ Update likho</button>'+(linkOf(s.name)?'<button class="kg-btn" onclick="KG.remind(\''+esc(s.name).replace(/'/g,"\\'")+'\',this)">📋 Reminder copy</button>':'')+'</div></div>';});
+  return h+'</div>';
+}
+function vLinks(){
+  const st=vendorStats();const names=Object.keys(st).filter(n=>st[n].lines>0||linkOf(n)).sort();
+  const orphan=Object.keys(LINKS).filter(t=>LINKS[t]&&LINKS[t].active&&!st[LINKS[t].vendor]).map(t=>LINKS[t].vendor);
+  let h='<div class="kg-card"><div style="font-weight:700">🔗 Karigar ke private links</div><div class="kg-sub" style="margin-bottom:6px">Har karigar ka apna link. Wo sirf apna kaam dekhta hai (customer ka naam / rate nahi). Link ek baar bhejo, karigar use pin kar le — wahi link hamesha chalega. "♻ Naya" sirf tab dabao jab purana link galat haath mein ho. Link par kaam tab naya hota hai jab ye app kisi computer/phone par khula ho (edit access ke saath).</div>'+(orphan.length?'<div class="kg-warn">⚠ In naam ka link hai par ab koi karigar is naam se nahi (naam badla?): <b>'+esc(orphan.join(', '))+'</b>. Naye naam ka link banao.</div>':'')+'<div class="kg-row kg-hd" style="grid-template-columns:150px 1fr 150px 230px"><span>Karigar</span><span>Link ki halat</span><span>Last khola</span><span></span></div>';
+  names.forEach(n=>{const l=linkOf(n),s=st[n];const vis=s.lines-s.nounit;
+    h+='<div class="kg-row" style="grid-template-columns:150px 1fr 150px 230px;cursor:default"><b>'+esc(n)+'</b><span>'+(l?'<span class="kg-chip kg-g">Chalu</span> <span class="kg-sub">link par '+vis+' line dikhti hain'+(s.noimg?' · '+s.noimg+' bina photo':'')+(s.nounit?' · '+s.nounit+' chhupi (unit)':'')+'</span>':'<span class="kg-chip kg-n">Link nahi bana</span>')+'</span><span class="kg-sub">'+(l&&l.lastSeen?new Date(l.lastSeen).toLocaleString('en-IN'):'—')+'</span><span class="kg-fl" style="margin:0">'
+     +(l?'<button class="kg-btn" onclick="KG.copy(\''+esc(n).replace(/'/g,"\\'")+'\',this)">📋 Message copy</button><button class="kg-btn" onclick="KG.newLink(\''+esc(n).replace(/'/g,"\\'")+'\')">♻ Naya</button><button class="kg-btn kg-rd" onclick="KG.revoke(\''+esc(n).replace(/'/g,"\\'")+'\')">Band</button>':'<button class="kg-btn kg-pr" onclick="KG.newLink(\''+esc(n).replace(/'/g,"\\'")+'\')">+ Link banao</button>')+'</span></div>';});
+  h+='<div class="kg-fl" style="margin-top:10px"><button class="kg-btn" onclick="KG.publish()">⟳ Abhi sab links ka kaam naya karo</button><span class="kg-sub">Link page: '+esc(PAGE_URL)+'</span></div></div>';
+  return h+'</div>';
+}
+
+/* ───────────────────────── public API + wiring ───────────────────────── */
+window.KG={openVO,sendBack,_made:madeList,pipeDone,pipeCopy:(v,btn)=>copyText(pipeText(v),btn),remind:(v,btn)=>copyText(remindMsg(v),btn),_pipes:pipeList,qv:i=>{qV=qNames[i];draw();},qm:(i,p)=>qMove(qV,qKeys[i],p),qs:(i,d)=>qStep(qV,qKeys[i],d),qd:(i,v)=>qDue(qKeys[i],v),go,tog:n=>{openK[n]=!openK[n];draw();},flt:(n,f)=>{filt[n]=f;draw();},entry:entryModal,saveEntry,closeModal,lb,
+  approve,approveV:approveVendor,reject,dismiss:dismissFlag,newLink:makeLink,revoke:revokeLink,copy:copyMsg,
+  publish:async()=>{await publishAll(true);showToast('Links ka kaam naya ho gaya','green');},
+  more:w=>{if(w==='vo')voMore+=40;else aiMore+=12;draw();},sel:(c,i)=>{aiSel[c]=i;draw();},pool,split,spq:(n,v)=>{_sp.q[n]=+v||0;spDraw();},
+  // test hooks
+  _rows:rows,_qn:()=>qNames,_upd:()=>UPD,_links:()=>LINKS,_poll:poll,_publish:publishAll,_stats:vendorStats,_cand:candidates,_applyOne:applyOne};
+window.renderKarigarTracker=function(){draw();paintBadge();if(!started)start();else poll();publishAll();};
+function start(){
+  started=true;poll().then(()=>{publishAll();});
+  setInterval(()=>{if(document.hidden)return;poll();},POLL_MS);
+  setInterval(()=>{publishAll();},PUBLISH_MS);   // also when this tab is in the background
+}
+// begin polling once someone is logged in (badge works even before the tab is opened)
+const boot=setInterval(()=>{if(typeof _currentUser!=='undefined'&&_currentUser&&S&&S.vendorOrders){clearInterval(boot);if(!started)start();}},1500);
 })();
 
 </script>

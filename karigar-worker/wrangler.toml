@@ -1,0 +1,7 @@
+name = "bt-karigar"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+
+[vars]
+FB_URL = "https://bangle-tracker-default-rtdb.firebaseio.com"
+ALLOWED_ORIGIN = "https://bangle-tracker.pages.dev"
