@@ -11,7 +11,6 @@ import Audit from './pages/Audit';
 import Users from './pages/Users';
 import Vendors from './pages/Vendors';
 import Masters from './pages/Masters';
-import Assign from './pages/Assign';
 import Pooling from './pages/Pooling';
 import Library from './pages/Library';
 import KarigarHistory from './pages/KarigarHistory';
@@ -33,7 +32,6 @@ export default function App() {
               <Route path="/designs"   element={<Designs />} />
               <Route path="/vendors"   element={<Vendors />} />
               <Route path="/masters"   element={<Masters />} />
-              <Route path="/assign"    element={<Assign />} />
               <Route path="/pooling"   element={<Pooling />} />
               <Route path="/library"   element={<Library />} />
               <Route path="/karigar-history" element={<KarigarHistory />} />

@@ -321,7 +321,6 @@ export function buildVendorDesigns(
 
 /**
  * Stamps importedToVOId on every source row so it can never be pooled again.
- * Mirrors assignUtils.markImported, but keyed off pool contributors.
  */
 export function markPooled(
   orders: Order[],

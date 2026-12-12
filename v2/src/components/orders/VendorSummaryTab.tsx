@@ -4,7 +4,7 @@ import { buildVendorSummary } from '../../lib/coStageUtils';
 // Mirrors Phase 1's buildVendorSummaryPanel: groups every design/variety row
 // in the order by its assigned karigar vendor, showing sizes per row, plus
 // the "→ VORD-xx" badge once a row has been pulled into an actual Vendor
-// Order via the Assign page (importedToVOId).
+// Order (importedToVOId).
 
 export default function VendorSummaryTab({ order, vendorOrders }: { order: Order; vendorOrders: VendorOrder[] }) {
   const groups = buildVendorSummary(order);

@@ -279,3 +279,9 @@ Library folder-upload fixes (06-22) âœ…; print blank-page fixes (06-24/25/29) ðŸ
 - "Add variety" and variety renaming removed. Do not reintroduce them; current-app variety features are not to be ported.
 - `bangle_v19.html` and its data stay as they are (owner instruction).
 - Also fixed: two queued Assign lines of the same design code are now added up (the second overwrote the first; the current app still does this).
+
+## Owner decision 2026-12-12: no Assign page in Phase 2 (done)
+
+- "Assign as utility is not required in new app, no one uses it." Page, menu entry and `assignUtils.ts` removed. Do not port it again.
+- Vendor orders are still made from Vendors and Pooling. `importedToVOId` data is untouched.
+- Open question for the owner: keep the Kya Bola reminder `co_karigar_unimported` ("Vendor order mein add nahi hua")?

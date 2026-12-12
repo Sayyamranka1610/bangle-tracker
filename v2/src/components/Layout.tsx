@@ -11,7 +11,6 @@ const navItems = [
   { to: '/designs',   label: 'Designs',   icon: '🎨' },
   { to: '/vendors',   label: 'Vendors',   icon: '🏭' },
   { to: '/masters',   label: 'Masters',   icon: '📋' },
-  { to: '/assign',    label: 'Assign',    icon: '↔️' },
   { to: '/pooling',   label: 'Pooling',   icon: '🧲' },
   { to: '/karigar-history', label: 'Karigar History', icon: '💡' },
   { to: '/followups', label: 'Kya Bola?', icon: '💬' },
