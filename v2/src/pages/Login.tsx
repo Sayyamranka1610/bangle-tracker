@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { db, PATHS } from '../lib/firebase';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 
@@ -8,6 +9,15 @@ export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  // Usernames for the drop-down, as on the current app's sign-in. Passwords are not kept.
+  const [names, setNames] = useState<string[]>([]);
+
+  useEffect(() => {
+    db.get<unknown>(PATHS.users).then(raw => {
+      const list = raw && typeof raw === 'object' ? Object.values(raw as Record<string, { username?: string } | null>) : [];
+      setNames(list.map(u => u?.username ?? '').filter(Boolean));
+    }).catch(() => {}); // no list: the name can still be typed
+  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,15 +47,23 @@ export default function Login() {
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl p-6 space-y-4 shadow-xl">
           <div>
             <label className="block text-xs text-[#1a1916]/70 mb-1">Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              className="w-full bg-white border border-black/10 rounded-lg px-3 py-2 text-[#1a1916] placeholder-black/35 focus:outline-none focus:border-[#534AB7] text-sm"
-              placeholder="Enter username"
-              autoComplete="username"
-              required
-            />
+            {names.length ? (
+              <select value={username} onChange={e => setUsername(e.target.value)} required autoComplete="username"
+                className="w-full bg-white border border-black/10 rounded-lg px-3 py-2 text-[#1a1916] focus:outline-none focus:border-[#534AB7] text-sm">
+                <option value="" disabled>Select your username</option>
+                {names.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                className="w-full bg-white border border-black/10 rounded-lg px-3 py-2 text-[#1a1916] placeholder-black/35 focus:outline-none focus:border-[#534AB7] text-sm"
+                placeholder="Enter username"
+                autoComplete="username"
+                required
+              />
+            )}
           </div>
 
           <div>

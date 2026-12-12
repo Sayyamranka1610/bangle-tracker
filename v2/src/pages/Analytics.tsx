@@ -13,6 +13,8 @@ import {
   type BreakdownItem,
 } from '../lib/analyticsUtils';
 import { computeProductionPipeline, computeAllStagesRows, CO_STAGE_DEFS, type CoStageKey } from '../lib/coStageUtils';
+import { analyticsRows, exportAnalyticsCSV, quantityBySize } from '../lib/analyticsRows';
+import Drilldown, { type Drill } from '../components/analytics/Drilldown';
 import { computeTurnaroundRows, taAvg, taMedian, taFmt, taGroup, TURNAROUND_TRACKING_SINCE, type TaGroup, type TurnaroundRow } from '../lib/turnaroundUtils';
 
 // ─── Shared sub-components ────────────────────────────────────────────────────
@@ -71,6 +73,9 @@ function StageBar({ counts, height = 'h-7' }: { counts: Record<CoStageKey, numbe
 }
 
 function ProductionPipeline({ orders }: { orders: Order[] }) {
+  const data = useApp().state.data;
+  const [drill, setDrill] = useState<Drill | null>(null);
+  const rows = useMemo(() => analyticsRows(data, orders), [data, orders]);
   const pipeline = useMemo(() => computeProductionPipeline(orders), [orders]);
 
   if (!pipeline.total) return <p className="text-[#1a1916]/40 text-sm">No production rows yet.</p>;
@@ -80,19 +85,23 @@ function ProductionPipeline({ orders }: { orders: Order[] }) {
       <StageBar counts={pipeline.grand} />
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 mb-5">
         {CO_STAGE_DEFS.map(s => (
-          <span key={s.k} className="flex items-center gap-1.5 text-xs text-[#1a1916]/60">
+          <button type="button" key={s.k} onClick={() => setDrill({ stage: s.k })} title="Show these rows"
+            className="flex items-center gap-1.5 text-xs text-[#1a1916]/60 rounded px-1 hover:bg-black/[0.06]">
             <span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.bg }} />
             {s.lbl} <strong className="text-[#1a1916]/85">{pipeline.grand[s.k]}</strong>
-          </span>
+          </button>
         ))}
       </div>
+
+      {drill && <div className="mb-4"><Drilldown drill={drill} rows={rows} onClose={() => setDrill(null)} /></div>}
 
       <p className="text-xs font-semibold text-[#1a1916]/55 uppercase tracking-wider mb-2">Per customer</p>
       <div className="space-y-2">
         {pipeline.perClient.map(row => (
           <div key={row.client} className="flex items-center gap-3">
             <div className="w-32 flex-shrink-0 min-w-0">
-              <p className="text-sm text-[#1a1916] truncate">{row.client}</p>
+              <button type="button" onClick={() => setDrill({ client: row.client })} title="Show this customer's rows"
+                className="block max-w-full text-sm font-semibold text-[#534AB7] underline truncate">{row.client}</button>
               <p className="text-[10px] text-[#1a1916]/40">{row.orderCount} order{row.orderCount !== 1 ? 's' : ''} · {row.designCount} design{row.designCount !== 1 ? 's' : ''}</p>
             </div>
             <div className="flex-1"><StageBar counts={row.counts} height="h-5" /></div>
@@ -109,6 +118,7 @@ function ProductionPipeline({ orders }: { orders: Order[] }) {
 // ─── All stages — full view ────────────────────────────────────────────────────
 
 function AllStagesView({ orders }: { orders: Order[] }) {
+  const navigate = useNavigate();
   const rows = useMemo(() => computeAllStagesRows(orders), [orders]);
 
   return (
@@ -128,7 +138,8 @@ function AllStagesView({ orders }: { orders: Order[] }) {
             ) : (
               <div className="divide-y divide-black/[0.07] max-h-48 overflow-y-auto">
                 {items.map((r, i) => (
-                  <div key={i} className="flex items-center gap-2 px-3 py-1.5">
+                  <div key={i} onClick={() => navigate(`/orders?focus=${r.orderDbId}`)} title="Open this order"
+                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-black/[0.04]">
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-[#534AB7] truncate">
                         {r.code || '—'} <span className="font-normal text-[#1a1916]/60">{r.name}</span>
@@ -354,6 +365,7 @@ function TurnaroundSection({ orders }: { orders: Order[] }) {
 // real current pipeline stage.
 
 function DesignCodeLookup({ orders }: { orders: Order[] }) {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const allRows = useMemo(() => computeAllStagesRows(orders), [orders]);
 
@@ -376,7 +388,8 @@ function DesignCodeLookup({ orders }: { orders: Order[] }) {
       ) : (
         <div className="divide-y divide-black/[0.07] max-h-72 overflow-y-auto">
           {hits.map((h, i) => (
-            <div key={i} className="flex items-center gap-2 py-2">
+            <div key={i} onClick={() => navigate(`/orders?focus=${h.orderDbId}`)} title="Open this order"
+              className="flex items-center gap-2 py-2 cursor-pointer hover:bg-black/[0.04]">
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-[#534AB7] truncate">
                   {h.code || '—'} <span className="font-normal text-[#1a1916]/70">{h.name}</span>
@@ -512,6 +525,28 @@ function BreakdownBars({ items, emptyText }: { items: BreakdownItem[]; emptyText
   );
 }
 
+// ─── Quantity by size ─────────────────────────────────────────────────────────
+
+function SizeBars({ orders }: { orders: Order[] }) {
+  const data = useApp().state.data;
+  const sizes = useMemo(() => quantityBySize(analyticsRows(data, orders)), [data, orders]);
+  const max = sizes[0]?.[1] ?? 1;
+  if (!sizes.length) return <p className="text-[#1a1916]/40 text-sm">No quantities yet.</p>;
+  return (
+    <div className="space-y-2">
+      {sizes.map(([size, qty]) => (
+        <div key={size} className="flex items-center gap-3">
+          <span className="text-xs text-[#1a1916]/70 w-12 flex-shrink-0">{size}</span>
+          <div className="flex-1 h-5 bg-black/[0.06] rounded overflow-hidden">
+            <div className="h-full bg-[#185FA5]" style={{ width: `${Math.round((qty / max) * 100)}%` }} />
+          </div>
+          <span className="text-xs font-semibold w-20 text-right flex-shrink-0">{qty.toLocaleString()}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function Analytics() {
@@ -532,9 +567,15 @@ export default function Analytics() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#1a1916]">Analytics</h1>
-        <p className="text-sm text-[#1a1916]/55 mt-0.5">Live insights from your production data — includes archived orders</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold text-[#1a1916]">Analytics</h1>
+          <p className="text-sm text-[#1a1916]/55 mt-0.5">Live insights from your production data — includes archived orders</p>
+        </div>
+        <div className="flex gap-2 no-print">
+          <button onClick={() => exportAnalyticsCSV(state.data, orders)} className="px-3 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold">📥 Export Analytics CSV</button>
+          <button onClick={() => window.print()} className="px-3 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold">🖨️ Print</button>
+        </div>
       </div>
 
       {/* KPI row */}
@@ -551,6 +592,10 @@ export default function Analytics() {
       {/* All stages full view */}
       <Card title="All Stages — Full View" subtitle="Every design row organised by current stage">
         <AllStagesView orders={orders} />
+      </Card>
+
+      <Card title="Quantity by Size" subtitle="Total pieces across all orders">
+        <SizeBars orders={orders} />
       </Card>
 
       {/* Client leaderboard */}

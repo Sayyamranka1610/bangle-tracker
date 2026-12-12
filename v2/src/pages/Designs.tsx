@@ -1,3 +1,4 @@
+import { orderStatus } from '../lib/coStageUtils';
 import { useState, useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Order, DesignStage } from '../types';
@@ -13,15 +14,32 @@ export default function Designs() {
 
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  // The current app's filter bar (shown on Design view).
+  const [filters, setFilters] = useState({ client: '', name: '', code: '', status: '' });
 
   // Build code map from all orders
   const codeMap = useMemo(() => buildCodeMap(orders), [orders]);
+
+  const options = useMemo(() => {
+    const uniq = (a: string[]) => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y));
+    return {
+      client: uniq(orders.map(o => o.client)),
+      name: uniq(orders.flatMap(o => o.designs.map(d => d.name))),
+      code: uniq(orders.flatMap(o => o.designs.map(d => d.code ?? ''))),
+    };
+  }, [orders]);
 
   // Filter by search
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
     const result: [string, ReturnType<typeof buildCodeMap> extends Map<string, infer V> ? V : never][] = [];
-    codeMap.forEach((entries, code) => {
+    codeMap.forEach((all, code) => {
+      const entries = all.filter(e =>
+        (!filters.client || e.order.client === filters.client) &&
+        (!filters.name || e.design.name === filters.name) &&
+        (!filters.code || e.design.code === filters.code) &&
+        (!filters.status || orderStatus(e.order) === filters.status));
+      if (!entries.length) return;
       if (!q) {
         result.push([code, entries]);
         return;
@@ -32,7 +50,7 @@ export default function Designs() {
       if (matchesCode || matchesName || matchesClient) result.push([code, entries]);
     });
     return result.sort(([a], [b]) => a.localeCompare(b));
-  }, [codeMap, search]);
+  }, [codeMap, search, filters]);
 
   const totalDesigns = useMemo(() => {
     let count = 0;
@@ -93,6 +111,28 @@ export default function Designs() {
             Edit lock not held — read only
           </span>
         )}
+      </div>
+
+      <div className="filter-bar no-print">
+        {(['client', 'name', 'code'] as const).map(k => (
+          <div key={k}>
+            <label>{k === 'client' ? 'Client' : k === 'name' ? 'Design name' : 'Design code'}</label>
+            <select value={filters[k]} onChange={e => setFilters(f => ({ ...f, [k]: e.target.value }))} className="bg-white border rounded-md">
+              <option value="">{k === 'client' ? 'All clients' : k === 'name' ? 'All designs' : 'All codes'}</option>
+              {options[k].map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </div>
+        ))}
+        <div>
+          <label>Status</label>
+          <select value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))} className="bg-white border rounded-md">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="done">Completed</option>
+          </select>
+        </div>
+        <button onClick={() => { setFilters({ client: '', name: '', code: '', status: '' }); setSearch(''); }}
+          className="filter-clear">✕ Clear</button>
       </div>
 
       {/* Search */}

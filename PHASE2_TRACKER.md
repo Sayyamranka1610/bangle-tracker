@@ -311,3 +311,11 @@ Fixed same day: link button on unlinked vendor rows; Audit page owner-only.
 - Excel templates with dropdown lists (`lib/xlsxTemplate.ts`, ported from Phase 1, no Variety column); import from file in New Vendor Order.
 - Tested on a copy of live data with all writes blocked. Not tested: opening the template in Excel itself, owner click-through.
 - Imported vendor files: the file itself is not kept as an attachment (Phase 1 keeps it).
+
+## Group 3: reports and top bar (2026-12-12) - DONE
+- Analytics: CSV export, print button, quantity by size, click a stage or customer name to see its rows, click a row to open the order.
+- Design view: filter bar (client, name, code, status). In the current app this bar only appears on Design view.
+- Header: Share (this app own address) and Install app. Login: username drop-down.
+- Current app only has two order states (pending / completed), so its Overdue / Due soon counts and filter choices are always empty; not copied.
+- Not copied: share "Preview link (no data)" demo mode.
+- Not tested: the install prompt (needs the deployed site), paper print.

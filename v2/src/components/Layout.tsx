@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import ShareModal from './ShareModal';
+import { installApp, isInstalled } from '../lib/install';
 import { useMemo } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
@@ -21,9 +24,10 @@ const navItems = [
 ];
 
 export default function Layout() {
-  const { state, logout } = useApp();
+  const { state, logout, showToast } = useApp();
   const { session, syncStatus, data } = state;
   const navigate = useNavigate();
+  const [sharing, setSharing] = useState(false);
 
   const followUpCount = useMemo(() => computeFollowUps(data).items.length, [data]);
 
@@ -58,9 +62,15 @@ export default function Layout() {
               )}
             </button>
             {isOwner && <button onClick={() => navigate('/users')}>👤 Users</button>}
+            <button onClick={() => setSharing(true)}>🔗 Share</button>
+            {!isInstalled() && (
+              <button onClick={() => installApp().then(m => m && showToast(m, 'success'))}>📲 Install app</button>
+            )}
             <button onClick={logout}>Sign out</button>
           </div>
         </div>
+
+        {sharing && <ShareModal onClose={() => setSharing(false)} />}
 
         <nav className="main-tabs">
           {navItems.map(item => (
