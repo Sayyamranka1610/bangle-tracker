@@ -20832,4 +20832,106 @@ window._sentApi={tracked,unsent,unsentDue,dueAt,find};   // for tests
 })();
 
 </script>
+<script>
+/* ══ 📲 Vendor order → real PDF file → share to WhatsApp (added Dec 2026) ══
+   Builds the PDF from the SAME layout as the Print button (openVendorPrintWindow is
+   only asked for its HTML; no window opens), then hands the file to the device's
+   share menu. Nothing is saved to the database. */
+(function(){
+'use strict';
+const LIBS=['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const find=id=>(S.vendorOrders||[]).find(v=>v.id===id);
+let libs=null,JOB=null;   // JOB holds only the ONE file for the box that is open
+function loadLibs(){
+  if(!libs)libs=Promise.all(LIBS.map(src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('net'));};document.head.appendChild(s);}))).catch(e=>{libs=null;throw e;});
+  return libs;
+}
+function printHtml(vo){
+  let html='';const real=window.open;
+  window.open=()=>({document:{write:h=>{html+=h;},close(){}}});
+  try{openVendorPrintWindow('Vendor Order: '+vo.orderId,[vo],'top',false,false,_sentPdfName(vo));}finally{window.open=real;}
+  return html.replace(/<script[\s\S]*?<\/script>/gi,'');
+}
+const W=890;                       // page width in screen pixels (A4 minus 5 mm margins at the print zoom of 0.85)
+const PAGE_H=Math.floor(W*287/200);
+async function buildPdf(vo){
+  await loadLibs();
+  const frame=document.createElement('iframe');
+  frame.style.cssText='position:fixed;left:-12000px;top:0;width:'+W+'px;height:'+PAGE_H+'px;border:0;visibility:hidden';
+  document.body.appendChild(frame);
+  try{
+    const d=frame.contentDocument;
+    // photos must be fetched with permission headers, otherwise they cannot be drawn into the file
+    const html=printHtml(vo).replace(/<img\b/gi,'<img crossorigin="anonymous"')
+      .replace(/(src=")(https:\/\/pub-[a-z0-9]+\.r2\.dev\/[^"?]+)(")/gi,'$1$2?pdf=1$3');
+    d.open();d.write(html);d.close();
+    const st=d.createElement('style');st.textContent='html{zoom:1!important;background:#fff}body{width:'+W+'px;box-sizing:border-box;background:#fff}.print-toolbar{display:none!important}';d.head.appendChild(st);
+    const imgs=[...d.images];
+    await Promise.all(imgs.map(i=>i.complete?null:new Promise(r=>{i.onload=i.onerror=r;setTimeout(r,25000);})));
+    const missing=imgs.filter(i=>!i.naturalWidth).length;
+    // cut pages only between rows / photos, never through one
+    const total=Math.ceil(d.body.scrollHeight);frame.style.height=total+'px';
+    const blocks=[...d.querySelectorAll('tr,h2,p,figure,img,[style*="break-inside:avoid"]')].map(el=>{const r=el.getBoundingClientRect();return [Math.floor(r.top),Math.ceil(r.bottom)];}).filter(([a,b])=>b>a&&b-a<PAGE_H);
+    const cuts=[0];
+    while(total-cuts[cuts.length-1]>PAGE_H){
+      const from=cuts[cuts.length-1];let cut=from+PAGE_H,moved=true;
+      while(moved){moved=false;for(const [a,b] of blocks){if(a<cut&&b>cut&&a>from+200){cut=a;moved=true;}}}
+      cuts.push(cut);
+    }
+    cuts.push(total);
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+    for(let p=0;p<cuts.length-1;p++){
+      const h=cuts[p+1]-cuts[p];if(h<4)continue;
+      const cv=await window.html2canvas(d.body,{y:cuts[p],height:h,width:W,windowWidth:W,windowHeight:total,scale:1.6,useCORS:true,backgroundColor:'#ffffff',logging:false,imageTimeout:25000});
+      if(p)pdf.addPage();
+      pdf.addImage(cv.toDataURL('image/jpeg',0.86),'JPEG',5,5,200,200*h/W);
+      cv.width=cv.height=0;   // free memory at once
+    }
+    const file=new File([pdf.output('blob')],_sentPdfName(vo)+'.pdf',{type:'application/pdf'});
+    return {file,pages:pdf.getNumberOfPages(),missing};
+  }finally{frame.remove();}
+}
+const canShare=f=>{try{return !!(navigator.canShare&&navigator.canShare({files:[f]}));}catch(e){return false;}};
+function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);}
+function okToSend(){return !JOB.missing||confirm(JOB.missing+' photo is PDF mein nahi aayi. Phir bhi bhejna hai?');}
+window.shareSend=async function(){
+  if(!JOB||!JOB.file||!okToSend())return;
+  try{await navigator.share({files:[JOB.file]});}
+  catch(e){if(e&&e.name!=='AbortError'){console.warn('[share]',e);showToast('Share nahi hua — neeche "WhatsApp Web" use karo','amber',5000);}}
+};
+window.shareWeb=function(){
+  if(!JOB||!JOB.file||!okToSend())return;
+  download(JOB.file);window.open('https://web.whatsapp.com/','_blank');
+  showToast('PDF download ho gaya — chat kholo aur file attach karo','green',7000);
+};
+window.shareSave=function(){if(JOB&&JOB.file&&okToSend())download(JOB.file);};
+function paint(){
+  const box=document.getElementById('share-box');if(!box||!JOB)return;
+  if(JOB.error){box.innerHTML='<div style="color:#A32D2D;font-weight:700;font-size:13px">⚠ PDF nahi ban paya — internet check karo.</div><button style="padding:10px" onclick="sentWA(\''+JOB.id+'\')">Dobara try karo</button><button style="padding:10px" onclick="sentOpenPdf(\''+JOB.id+'\')">Purana tareeka: Print → Save as PDF</button>';return;}
+  if(!JOB.file){box.innerHTML='<div style="text-align:center;padding:18px;color:#534AB7;font-weight:700">⏳ PDF ban raha hai…</div>';return;}
+  const f=JOB.file,share=canShare(f),mb=(f.size/1048576).toFixed(1);
+  const big='padding:13px;font-weight:700;background:#1B7A43;color:#fff;border-color:#1B7A43;font-size:14px';
+  box.innerHTML='<div style="font-size:12px;background:#F3FBF6;border:1.5px solid #A9DFBF;border-radius:8px;padding:8px 10px">✅ <b>'+E(f.name)+'</b><br><span style="color:#666">'+JOB.pages+' page · '+mb+' MB · taiyaar</span></div>'
+    +(JOB.missing?'<div style="font-size:12px;color:#A32D2D;font-weight:700">⚠ '+JOB.missing+' photo PDF mein nahi aa payi.</div>':'')
+    +(share?'<button style="'+big+'" onclick="shareSend()">📲 PDF WhatsApp par bhejo</button><div style="font-size:11px;color:#666;margin-top:-4px">Share menu khulega → WhatsApp chuno → chat chuno. PDF saath mein jayega.</div>'
+      +'<button style="padding:9px" onclick="shareWeb()">🌐 WhatsApp Web (PDF download hoga)</button>'
+    :'<button style="'+big+'" onclick="shareWeb()">🌐 PDF download karo + WhatsApp Web kholo</button><div style="font-size:11px;color:#666;margin-top:-4px">Is browser mein seedha attach nahi ho sakta — chat mein downloaded PDF attach karo.</div>')
+    +'<button style="padding:9px" onclick="shareSave()">⬇ Sirf PDF save karo</button>';
+}
+window.sentWA=async function(id){
+  const vo=find(id);if(!vo)return;
+  document.getElementById('modal-container').innerHTML='<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:440px;background:#fff">'
+   +'<div class="modal-header"><div class="modal-icon-circle">📲</div><h3>'+E(vo.orderId)+' · '+E(vo.vendor)+' ko bhejo</h3></div>'
+   +'<div class="modal-body" style="display:flex;flex-direction:column;gap:10px;padding:14px 22px"><div id="share-box" style="display:flex;flex-direction:column;gap:10px"></div>'
+   +(vo.sentAt?'':'<button style="padding:11px;border:2px solid #534AB7;font-weight:700" onclick="sentMark(\''+vo.id+'\',\'whatsapp\')">✔ Bhej diya — "bheja" mark karo</button>')
+   +'</div><div class="modal-actions"><button onclick="closeModal()">Band karo</button></div></div></div>';
+  const job=JOB={id};paint();
+  try{Object.assign(job,await buildPdf(vo));}catch(e){console.warn('[share] pdf failed',e);job.error=true;}
+  if(JOB===job)paint();
+};
+window._shareApi={build:buildPdf,job:()=>JOB};
+})();
+
+</script>
 </html>
