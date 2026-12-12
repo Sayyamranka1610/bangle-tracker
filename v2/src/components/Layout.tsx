@@ -95,7 +95,7 @@ export default function Layout() {
 
         <nav className="flex-1 py-4 space-y-1 px-2 overflow-y-auto">
           {navItems.map(item => {
-            if (item.to === '/users' && session?.role !== 'owner') return null;
+            if ((item.to === '/users' || item.to === '/audit') && session?.role !== 'owner') return null;
             return (
               <NavLink
                 key={item.to}

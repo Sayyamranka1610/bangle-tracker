@@ -119,6 +119,10 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                       <button onClick={() => onWho(d.id)} title="Which customers is this row for?"
                         className="ml-1 text-[10px] font-semibold bg-[#534AB7]/20 text-[#3C3489] rounded-full px-1.5 py-0.5">👥 {d.sources!.length}</button>
                     )}
+                    {!pooled && flat && canEdit && (d.code ?? '').trim() && (
+                      <button onClick={() => onWho(d.id)} title="Link this row to customer orders"
+                        className="ml-1 text-[10px] font-semibold bg-[#FFF3E0] text-[#E65100] border border-[#FFB74D] rounded-full px-1.5 py-0.5">👥 +</button>
+                    )}
                     {d.onHold
                       ? <button onClick={() => canEdit && onHold(d.id)} className="ml-1 text-[9px] font-bold bg-amber-400/15 text-amber-700 border border-amber-400/40 rounded-full px-1.5 py-0.5" title={`On hold - ${d.holdReason || '(no reason given)'}. Click to edit or take off hold.`}>⏸ hold</button>
                       : canEdit && <button onClick={() => onHold(d.id)} title="Put this row on hold" className="ml-1 text-[10px] text-[#1a1916]/40 hover:text-amber-700">⏸</button>}

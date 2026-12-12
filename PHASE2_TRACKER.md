@@ -286,3 +286,11 @@ Library folder-upload fixes (06-22) âœ…; print blank-page fixes (06-24/25/29) ðŸ
 - Vendor orders are still made from Vendors and Pooling. `importedToVOId` data is untouched.
 - **Owner: KEEP the reminder `co_karigar_unimported`** ("I will make my team use it, that is important").
 - **DONE 2026-12-12:** "Import from Customer Orders" in the vendor order (`lib/vendorImport.ts`, `ImportFromOrdersModal`). Checked on real data with the current app's own link functions. Owner-login click test pending.
+
+## Full action-by-action check 2026-12-12 (owner: "I want no compromise at all")
+
+All 335 on-screen actions in `bangle_v19.html` grouped and checked for presence in v2 (presence, not identical behaviour). Excluded by owner: varieties, Assign, Inventory/Stock; design stages scrapped.
+Fixed same day: link button on unlinked vendor rows; Audit page owner-only.
+
+**Still missing:** request / take over / grant edit access; per-vendor and per-vendor-order export + print; photos in vendor PDF; duplicate vendor order; vendor Excel template + import; add size / delete size column / "add design code" under a name in customer orders (and grouping by name); unit bulk fixer; analytics export/print/qty-by-size/overdue list; global filter bar; share, install app, logo, login username list; import offered inside the New Vendor Order window; phone stat cards.
+**Unverified:** pooled-sibling prompt, save-failure warning, statement top summary, stock-aware shortfall, stage labels on headers.

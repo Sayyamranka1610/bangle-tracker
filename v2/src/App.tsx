@@ -37,9 +37,9 @@ export default function App() {
               <Route path="/karigar-history" element={<KarigarHistory />} />
               <Route path="/followups" element={<FollowUps />} />
               <Route path="/analytics" element={<Analytics />} />
-              <Route path="/audit"     element={<Audit />} />
               <Route element={<ProtectedRoute requiredRole="owner" />}>
                 <Route path="/users" element={<Users />} />
+                <Route path="/audit" element={<Audit />} />
               </Route>
             </Route>
           </Route>
