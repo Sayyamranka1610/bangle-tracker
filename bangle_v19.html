@@ -1155,6 +1155,11 @@ try{
     S.followUps=sv.followUps||{};
     S.followUpLog=sv.followUpLog||[];
     S.followUpSnapshot=sv.followUpSnapshot||null;
+    // These were saved but never read back, so a reload silently dropped them
+    if(sv.deletedOrderIds)S.deletedOrderIds=sv.deletedOrderIds;
+    if(sv.deletedVendorOrderIds)S.deletedVendorOrderIds=sv.deletedVendorOrderIds;
+    if(sv.designFamilies)S.designFamilies=sv.designFamilies;
+    if(sv.kgMeta)S.kgMeta=sv.kgMeta;
     // Always reset order filters on page load — never restore a stale filter that
     // would hide orders and confuse the user ("why can't I see my orders?")
     S.filters={client:'',dname:'',dcode:'',status:''};
@@ -4054,7 +4059,9 @@ function rebuildVocab(){
     vendors:[...vendors].filter(Boolean).sort(),
     dnames:[...dnames].filter(Boolean).sort(),
     dcodes:[...dcodes].filter(Boolean).sort(),
-    units:existingUnits
+    units:existingUnits,
+    // keep "1 unit = N pcs" (Masters → Units) — this rebuild used to drop it, so entered values vanished
+    unitPieces:(S.vocabulary&&S.vocabulary.unitPieces)||{pcs:1,pairs:2,jotta:4}
   };
 }
 
@@ -6440,7 +6447,7 @@ function upDesignStageQty(oi,di,si,val,groupId){
 //             the same group, a rejection entry is auto-calculated and stored in
 //             the ledger entry's `rejections` field and as a separate note entry.
 //
-function autoSyncInventoryFromStages(oi,di){
+function autoSyncInventoryFromStages(oi,di,noSave){
   const order=S.orders[oi];
   const design=order.designs[di];
   if(!design)return;
@@ -6622,7 +6629,7 @@ function autoSyncInventoryFromStages(oi,di){
     ));
   }
 
-  save();
+  if(!noSave)save();
 }
 
 // Variety mutations
@@ -16173,7 +16180,8 @@ function closeModal(){
   if(fixed>0) console.log('[backfill] assigned types to',fixed,'vendor orders');
 })();
 // Re-sync auto inventory entries for all orders on load
-S.orders.forEach((o,oi)=>o.designs.forEach((_,di)=>autoSyncInventoryFromStages(oi,di)));
+// noSave: one save() follows below — saving once per design made startup very slow
+S.orders.forEach((o,oi)=>o.designs.forEach((_,di)=>autoSyncInventoryFromStages(oi,di,true)));
 // Normalize order IDs to ORD-001, ORD-002, ... based on start-date sequence
 renumberOrders();
 // Seed undo history with initial loaded state
