@@ -285,4 +285,4 @@ Library folder-upload fixes (06-22) âœ…; print blank-page fixes (06-24/25/29) ðŸ
 - "Assign as utility is not required in new app, no one uses it." Page, menu entry and `assignUtils.ts` removed. Do not port it again.
 - Vendor orders are still made from Vendors and Pooling. `importedToVOId` data is untouched.
 - **Owner: KEEP the reminder `co_karigar_unimported`** ("I will make my team use it, that is important").
-- **OPEN, high priority:** without Assign, Phase 2 has no way to put an already-assigned customer row into a vendor order, so that reminder cannot be cleared in Phase 2. Port the current app's "Import from Customer Orders" picker (`_openVOImportPicker`) into the vendor order. Show the owner a mock-up first.
+- **DONE 2026-12-12:** "Import from Customer Orders" in the vendor order (`lib/vendorImport.ts`, `ImportFromOrdersModal`). Checked on real data with the current app's own link functions. Owner-login click test pending.

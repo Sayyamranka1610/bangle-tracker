@@ -2,7 +2,7 @@
 // with varieties (by the current app) show one line per old variety. Nothing in
 // the stored data is renamed - these labels are only for display.
 
-interface Named { id?: string; name?: string }
+interface Named { id?: string; name?: string; sourceCoId?: string }
 interface Coded { code?: string; name?: string; varieties?: Named[] }
 
 /** The variety name is already a design code of its own (1423.3, 1408-2, 1408 G-14, SH-17). */
@@ -19,7 +19,7 @@ export function lineCodes(d: Coded): string[] {
     if (OWN_CODE.test(name)) label = name;
     else {
       const suffix = name.replace(/^(variety|default)\b\s*/i, '');
-      if (list.length === 1 && (!suffix || suffix === '1')) label = base;
+      if (list.length === 1 && (!suffix || (suffix === '1' && !v.sourceCoId))) label = base;
       else label = `${base}-${suffix || i + 1}`;
     }
     if (used.has(label)) label = `${label}-${i + 1}`;

@@ -419,7 +419,17 @@ export function unlinkSourceFromVendorDesign(
             if (next <= 0) delete sizes![sz]; else sizes![sz] = next;
           });
         }
-        return { ...d, sizes, sources: (d.sources ?? []).filter((_, i) => i !== sourceIndex) };
+        const sources = (d.sources ?? []).filter((_, i) => i !== sourceIndex);
+        const next: VendorDesign = { ...d, sizes, sources };
+        // A lone line mirrors the row's quantity.
+        if (willShrink && next.varieties?.length === 1) next.varieties = [{ ...next.varieties[0], sizes: { ...sizes } }];
+        // Drop the older single link too, or the current app would still show this customer.
+        if (d.sourceCoId === src.orderDbId && !sources.some(s => s.orderDbId === src.orderDbId)) {
+          delete next.sourceCoId;
+          delete next.sourceCoNum;
+          next.varieties = next.varieties?.map(v => { const c = { ...v }; delete c.sourceCoId; return c; });
+        }
+        return next;
       }),
     };
   });

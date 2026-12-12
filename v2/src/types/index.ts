@@ -100,6 +100,8 @@ export interface DesignVariety extends VendorPipelineFields {
   // Phase 1's per-row "received from vendor" tick (set on vendor-order varieties).
   received?: boolean;
   receivedAt?: number;
+  // Customer order a vendor-order line was imported from.
+  sourceCoId?: string;
 }
 
 // ─── Design embedded inside an order ─────────────────────────────────────────
@@ -247,6 +249,8 @@ export interface VendorDesign {
   // fixed: linking a customer to a manually-typed row used to silently ADD
   // their quantity on top of the number already there.
   manualSizes?: boolean;
+  sourceCoId?: string;
+  sourceCoNum?: string;
 }
 
 // One customer's contribution to a pooled vendor-order line.

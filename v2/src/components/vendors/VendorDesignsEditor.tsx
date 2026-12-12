@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { AppData, Order, VendorDesign, VendorOrder, DesignImage } from '../../types';
 import PhotoStrip from '../PhotoStrip';
 import PhotoPickerModal from '../designs/PhotoPickerModal';
+import ImportFromOrdersModal from './ImportFromOrdersModal';
 import { qtyTab } from '../../lib/qtyTab';
 import { voQty } from '../../lib/vendorWhoUtils';
 import { isFlatVendorRow } from '../../lib/vendorUtils';
@@ -30,6 +31,7 @@ const inp = 'bg-white border border-black/10 rounded px-1 py-0.5 text-[#1a1916] 
 
 export default function VendorDesignsEditor({ order, data, units, canEdit, onEdit, onPatch, onWho, onHold }: Props) {
   const [picker, setPicker] = useState<{ designId: string; varietyId: string | null; code: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const designs = order.designs ?? [];
   const cols = sizeColumns(order);
   const unitOptions = (cur?: string) => (cur && !units.includes(cur) ? [...units, cur] : units);
@@ -74,6 +76,10 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
       <div className="flex items-center gap-2 flex-wrap mb-2">
         <span className="text-xs font-semibold text-[#1a1916]/70">Designs ({designs.length})</span>
         <span className="flex-1" />
+        {canEdit && (
+          <button onClick={() => setImporting(true)} title="Copy rows from customer orders assigned to this vendor into this vendor order"
+            className="text-xs px-2.5 py-1 rounded-md bg-[#E8F5E9] text-[#1B5E20] border border-[#A5D6A7] font-bold">📥 Import from Customer Orders</button>
+        )}
         {canEdit && (
           <button onClick={() => onEdit(addDesign(order), `Added a design to ${order.orderId}`, true)}
             className="text-xs px-2.5 py-1 rounded-md bg-[#534AB7] text-white">+ Add manually</button>
@@ -193,6 +199,9 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
       )}
       {canEdit && designs.length > 0 && (
         <button onClick={askAddSize} className="mt-2 text-xs px-2.5 py-1 border border-black/15 rounded-md">+ Add size column</button>
+      )}
+      {importing && (
+        <ImportFromOrdersModal data={data} vo={order} onImport={onPatch} onClose={() => setImporting(false)} />
       )}
       {picker && (
         <PhotoPickerModal designCode={picker.code}
