@@ -175,3 +175,13 @@ a.main-tab{text-decoration:none;white-space:nowrap}
 .filter-bar select,.filter-bar input{max-width:155px;font-size:11px;padding:5px 8px;border-color:#D0CCF5}
 .filter-clear{font-size:11px;color:#534AB7;cursor:pointer;text-decoration:none;background:linear-gradient(135deg,#EEEDFE,#E4E2F8);border:1.5px solid #D0CCF5;padding:4px 11px;border-radius:7px;align-self:flex-end;margin-bottom:0;font-weight:600;transition:all .15s}
 .filter-clear:hover{background:#E0DDFF;border-color:#AFA9EC}
+
+/* Page insides in the current app's look: lilac card borders and shadow, purple headings and figures. */
+.page-main h1,.page-main h2{color:#3C3489}
+.page-main [class*="border-black/10"]{border-color:#E0DFFF}
+.page-main [class~="bg-white"][class*="rounded-xl"][class*="border"],
+.page-main [class~="bg-white"][class*="rounded-2xl"][class*="border"]{border-width:1.5px;box-shadow:0 2px 12px rgba(83,74,183,.07)}
+.page-main thead{background:#F7F6FF}
+.page-main thead th{color:#3C3489}
+.page-main [class*="text-2xl"][class*="font-bold"]{color:#3C3489}
+.page-main [class*="uppercase"][class*="tracking"]:is(h2,h3){color:#3C3489}

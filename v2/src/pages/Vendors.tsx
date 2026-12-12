@@ -413,7 +413,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
             return (
               <div key={vendorName} className="client-section !mb-0">
                 {/* Vendor section header */}
-                <div className="flex items-center bg-gradient-to-br from-[#534AB7] to-[#3C3489] text-white">
+                <div className="flex flex-wrap items-center justify-end pb-0 max-sm:[&>button:first-child]:basis-full max-sm:[&>button:not(:first-child)]:mb-2 bg-gradient-to-br from-[#534AB7] to-[#3C3489] text-white">
                 <button
                   onClick={() => toggleCollapse(vendorName)}
                   className="flex-1 flex items-center justify-between px-4 py-3 hover:bg-white/10 transition-colors"

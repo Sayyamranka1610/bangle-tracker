@@ -49,7 +49,8 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
   const [printing, setPrinting] = useState<'vendor' | 'internal' | null>(null);
   const pooledCount = receivableDesigns(order).length;
   const alert = vendorAlert(order);
-  const pct   = STATUS_PCT[order.status];
+  const status = order.status || 'pending';
+  const pct   = STATUS_PCT[status] ?? 0;
   const rows  = voRowsProgress(order);
   const { label: alertLabel, color, bg, bar } = ALERT_CONFIG[alert];
 
@@ -233,7 +234,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
       <div className="space-y-2">
         {canEdit ? (
           <select
-            value={order.status}
+            value={status}
             onChange={e => onStatusChange(order, e.target.value as VendorStatus)}
             className="w-full bg-white border border-black/10 rounded-lg px-3 py-1.5 text-[#1a1916] text-xs focus:outline-none focus:border-[#534AB7]"
           >
@@ -242,7 +243,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
             ))}
           </select>
         ) : (
-          <span className="text-xs text-[#1a1916]/70">{STATUS_LABELS[order.status]}</span>
+          <span className="text-xs text-[#1a1916]/70">{STATUS_LABELS[status] ?? status}</span>
         )}
 
         {/* Progress bar */}
