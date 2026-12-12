@@ -304,3 +304,10 @@ Fixed same day: link button on unlinked vendor rows; Audit page owner-only.
 
 - **Edit lock fixed (critical):** v2 wrote `editLock` as `{deviceId,username,at}`, the current app as `{user,deviceId,lockedAt,heartbeat}`; each treated the other as expired, so both could edit at once. v2 now uses the current app's record, expiry, request/grant/take-over, ownership re-check before each save, release on sign-out/tab close. Members can edit, as in the current app. Tested with a stand-in database (no live writes).
 - Group 1 done. Next: group 2 (order entry), group 3 (reports/top bar), group 4.
+
+## Group 2: order entry (2026-12-12) - DONE
+- Customer and vendor orders: codes grouped under one design-name heading; "+ Add design code"; "+ Add size"; delete size column (asks first if it holds quantities; vendor orders refuse if the column has quantities linked to customers).
+- Duplicate vendor order ("Copy"). Unlike Phase 1, customer links and received ticks are NOT copied, so customers are not counted twice. Phase 1 left unchanged.
+- Excel templates with dropdown lists (`lib/xlsxTemplate.ts`, ported from Phase 1, no Variety column); import from file in New Vendor Order.
+- Tested on a copy of live data with all writes blocked. Not tested: opening the template in Excel itself, owner click-through.
+- Imported vendor files: the file itself is not kept as an attachment (Phase 1 keeps it).

@@ -106,18 +106,6 @@ export function removeVariety(vo: VendorOrder, designId: string, varietyId: stri
   return mapDesign(vo, designId, d => withAggregate(d, (d.varieties ?? []).filter(v => v.id !== varietyId)));
 }
 
-/** New size column on EVERY design of the order (so the table stays aligned). */
-export function addSizeColumn(vo: VendorOrder, label: string): { vo: VendorOrder; error?: string } {
-  const s = label.trim();
-  if (!s) return { vo };
-  if (sizeColumns(vo).includes(s)) return { vo, error: 'That size already exists.' };
-  return { vo: { ...vo, designs: (vo.designs ?? []).map(d => ({
-    ...d,
-    sizes: { ...d.sizes, [s]: 0 },
-    varieties: d.varieties?.map(v => ({ ...v, sizes: { ...v.sizes, [s]: 0 } })),
-  })) } };
-}
-
 /** Deletes a design. Customer rows that were sent to this vendor order under that code are un-linked
  *  (Phase 1 _pruneVODesignLinks) unless the same code still exists elsewhere in the order. */
 export function removeDesign(data: AppData, voId: string, designId: string): { vendorOrders: VendorOrder[]; orders: Order[] } {

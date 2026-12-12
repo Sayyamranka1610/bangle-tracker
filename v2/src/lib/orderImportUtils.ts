@@ -29,6 +29,9 @@ export interface ParsedOrder {
   startDate: string;
   notes?: string;
   bangleType?: BangleType;
+  // vendor sheets only
+  deliveryDate?: string;
+  orderType?: 'pipe' | 'karigar' | 'plating';
   designs: ParsedDesign[];
   // Rows with quantity but no Unit — ports Phase 1's "Unit is now required on
   // import" rule (rate is per-unit, so a blank unit would produce a
@@ -181,7 +184,7 @@ export function parseWorkbook(workbook: XLSX.WorkBook): ParsedOrder | null {
   if (!rows || rows.length < 1) return null;
 
   const colA = rows.map(r => String(r[0] ?? '').toLowerCase().trim());
-  const isLabelFormat = colA.some(l => l.includes('order id') || l.includes('client name'));
+  const isLabelFormat = colA.some(l => l.includes('order id') || l.includes('client name') || l.includes('vendor name'));
 
   let orderId = '', client = '', startDate = '', notes = '';
 
@@ -191,7 +194,7 @@ export function parseWorkbook(workbook: XLSX.WorkBook): ParsedOrder | null {
       return idx >= 0 ? String(rows[idx][1] ?? '').trim() : '';
     };
     orderId = labelVal('order id');
-    client = labelVal('client');
+    client = labelVal('client') || labelVal('vendor name');
     startDate = parseDateCell(labelVal('start date') || labelVal('date'));
     notes = labelVal('notes');
 
@@ -284,6 +287,27 @@ export function parseWorkbook(workbook: XLSX.WorkBook): ParsedOrder | null {
   return { orderId: orderId || undefined, client, startDate: startDate || todayStr(), notes: notes || undefined, designs, unitIssues };
 }
 
+// Extra fields on the vendor template ("Vendor Name", "Order Date", "Expected Delivery", "Order Type").
+function vendorFields(rows: unknown[][]): Pick<ParsedOrder, 'client' | 'deliveryDate' | 'orderType'> {
+  const val = (label: string) => String(rows.find(r => String(r[0] ?? '').toLowerCase().includes(label))?.[1] ?? '').trim();
+  const type = val('order type').toLowerCase();
+  return {
+    client: val('vendor name'),
+    deliveryDate: parseDateCell(rows.find(r => String(r[0] ?? '').toLowerCase().includes('expected delivery'))?.[1]) || undefined,
+    orderType: type === 'pipe' || type === 'karigar' || type === 'plating' ? type : undefined,
+  };
+}
+
+// A filled vendor template. Unit defaults to pcs, as in the current app.
+export async function parseVendorFile(file: File): Promise<ParsedOrder | null> {
+  const parsed = await parseOrderFile(file);
+  if (!parsed || file.name.toLowerCase().endsWith('.csv')) return parsed;
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+  const v = vendorFields(rows);
+  return { ...parsed, ...v, client: v.client || parsed.client };
+}
+
 // Reads a File (csv/xlsx/xls) and returns the parsed order, or null if the
 // format wasn't recognized / file was empty.
 export async function parseOrderFile(file: File): Promise<ParsedOrder | null> {
@@ -308,39 +332,4 @@ export function fileToDataUrl(file: File): Promise<string> {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-}
-
-// ─── Downloadable template (plain — Phase 1's dropdown-XLSX builder is a
-// large custom binary-XML feature, deliberately not ported; this generates
-// the same column/label structure without in-cell dropdown validation) ──────
-
-export function buildOrderTemplateWorkbook(): XLSX.WorkBook {
-  const sizeCols = ['2/2', '2/4', '2/6', '2/8', '2/10'];
-  // Unit is required (rate is per-unit — a blank unit refuses the whole
-  // import, see groupIntoDesigns above); Rate and Note stay optional.
-  const aoa: (string | number)[][] = [
-    ['Order ID', ''],
-    ['Client Name', ''],
-    ['Start Date', ''],
-    ['Bangle Type (cnc / dye_gold / both)', ''],
-    ['Notes (Optional)', ''],
-    [],
-    ['CNC DESIGNS & QUANTITIES'],
-    ['Design Name', 'Design Code', ...sizeCols, 'Unit', 'Rate (₹)', 'Note'],
-    ...Array.from({ length: 10 }, () => ['', '', ...sizeCols.map(() => ''), 'pcs', '', '']),
-    [],
-    ['DYE GOLD DESIGNS'],
-    ['Design Name', 'Design Code', ...sizeCols, '2/12', 'Unit', 'Rate (₹)', 'Note'],
-    ...Array.from({ length: 20 }, () => ['', '', ...sizeCols.map(() => ''), '', 'pcs', '', '']),
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 22 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Order');
-  return wb;
-}
-
-export function downloadOrderTemplate(): void {
-  const wb = buildOrderTemplateWorkbook();
-  XLSX.writeFile(wb, 'Customer_Order_Template.xlsx');
 }

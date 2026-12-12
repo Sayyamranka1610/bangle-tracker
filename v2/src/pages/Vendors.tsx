@@ -1,3 +1,6 @@
+import { addMasterEntry } from '../lib/mastersUtils';
+import { uid } from '../lib/orderUtils';
+import { duplicateVendorOrder } from '../lib/vendorUtils';
 import { useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
@@ -112,14 +115,26 @@ export default function Vendors() {
     }
   }
 
-  async function handleSave(saved: VendorOrder) {
+  async function handleSave(saved: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }) {
     const exists = vendorOrders.some(o => o.id === saved.id);
     const next = exists
       ? vendorOrders.map(o => o.id === saved.id ? saved : o)
       : [markNewVendorOrder(saved), ...vendorOrders];
     setModalOrder(undefined);
     showToast(exists ? 'Vendor order updated' : 'Vendor order created', 'success');
+    if (newNames && (newNames.vendors.length || newNames.dnames.length)) {
+      let merged: AppData = data;
+      newNames.vendors.forEach(n => { merged = { ...merged, ...addMasterEntry(merged, 'vendors', n) }; });
+      newNames.dnames.forEach(n => { merged = { ...merged, ...addMasterEntry(merged, 'dnames', n) }; });
+      await saveAppData({ vocabulary: merged.vocabulary, vocabularyManual: merged.vocabularyManual });
+    }
     await persist(next, exists ? 'Edit vendor order' : 'Create vendor order', `${saved.orderId} — ${saved.vendor}`);
+  }
+
+  async function handleDuplicate(order: VendorOrder) {
+    const copy = markNewVendorOrder(duplicateVendorOrder(order, vendorOrders, uid));
+    showToast(`✅ Vendor order duplicated as ${copy.orderId}`, 'success');
+    await persist([copy, ...vendorOrders], 'Duplicate vendor order', `Copied ${order.orderId} (${order.vendor}) → ${copy.orderId}`);
   }
 
   async function handleStatusChange(order: VendorOrder, status: VendorStatus) {
@@ -435,6 +450,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
                         onHoldToggle={handleHoldToggle}
                         onDesignsEdit={handleDesignsEdit}
                         onMarkSent={handleMarkSent}
+                        onDuplicate={handleDuplicate}
                       />
                     ))}
                   </div>
@@ -451,6 +467,9 @@ They'll be hidden from the active view but kept for analytics. You can restore a
           order={modalOrder}
           allOrders={vendorOrders}
           vendors={knownVendors}
+          dnames={data.vocabulary?.dnames ?? []}
+          dcodes={data.vocabulary?.dcodes ?? []}
+          units={data.vocabulary?.units ?? ['pcs', 'pairs', 'jotta']}
           onSave={handleSave}
           onClose={() => setModalOrder(undefined)}
         />

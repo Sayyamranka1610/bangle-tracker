@@ -6,10 +6,12 @@ import PhotoPickerModal from '../designs/PhotoPickerModal';
 import ImportFromOrdersModal from './ImportFromOrdersModal';
 import { qtyTab } from '../../lib/qtyTab';
 import { voQty } from '../../lib/vendorWhoUtils';
+import { uid } from '../../lib/orderUtils';
+import { addSizeTo, deleteSizeFrom, groupByName, groupSizeKeys, sizeColumnTotal } from '../../lib/sizeColumns';
 import { isFlatVendorRow } from '../../lib/vendorUtils';
 import {
   sizeColumns, isPooledRow, setCode, setFlatSize, setVarietySize, setRowField,
-  addImage, removeImage, addDesign, removeVariety, addSizeColumn, removeDesign, toggleRowReceived,
+  addImage, removeImage, addDesign, removeVariety, removeDesign, toggleRowReceived,
 } from '../../lib/vendorDesignEdit';
 
 // Phase 1's editable "Designs & Varieties" table for a vendor order.
@@ -32,8 +34,8 @@ const inp = 'bg-white border border-black/10 rounded px-1 py-0.5 text-[#1a1916] 
 export default function VendorDesignsEditor({ order, data, units, canEdit, onEdit, onPatch, onWho, onHold }: Props) {
   const [picker, setPicker] = useState<{ designId: string; varietyId: string | null; code: string } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [naming, setNaming] = useState<{ id: string; value: string } | null>(null);
   const designs = order.designs ?? [];
-  const cols = sizeColumns(order);
   const unitOptions = (cur?: string) => (cur && !units.includes(cur) ? [...units, cur] : units);
 
   const sizeCell = (d: VendorDesign, sz: string, value: number, onChange: (n: number) => void) => {
@@ -60,12 +62,35 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
     if (r) onPatch(r, `${order.orderId} ${d.code || d.name || 'row'} marked ${r.received ? 'received' : 'pending'}`);
   }
 
-  function askAddSize() {
-    const label = prompt('Enter size label (e.g. 2/16):');
-    if (!label) return;
-    const r = addSizeColumn(order, label);
-    if (r.error) { alert(r.error); return; }
-    onEdit(r.vo, `Added size ${label.trim()} to ${order.orderId}`, true);
+  const idsOf = (list: VendorDesign[]) => new Set(list.map(d => d.id));
+
+  function commitName(list: VendorDesign[], value: string) {
+    const ids = idsOf(list);
+    setNaming(null);
+    onEdit({ ...order, designs: designs.map(d => ids.has(d.id) ? { ...d, name: value } : d) }, `Renamed a design in ${order.orderId}`, true);
+  }
+
+  function addCode(name: string, sizes: string[]) {
+    const design: VendorDesign = { id: uid(), name, code: '', sizes: Object.fromEntries(sizes.map(s => [s, 0])), varieties: [], images: [], unit: 'pcs' };
+    onEdit({ ...order, designs: [...designs, design] }, `Added a design code to ${order.orderId}`, true);
+  }
+
+  function addSize(list: VendorDesign[]) {
+    const size = prompt('Enter size label (e.g. 2/16):')?.trim();
+    if (!size) return;
+    if (groupSizeKeys(list).includes(size)) { alert('That size already exists.'); return; }
+    onEdit({ ...order, designs: addSizeTo(designs, idsOf(list), size) }, `Added size ${size} to ${order.orderId}`, true);
+  }
+
+  function deleteSize(list: VendorDesign[], size: string) {
+    // Quantities shared with customers are changed through the 👥 button, not by dropping a column.
+    if (list.some(d => isPooledRow(d) && sizeColumnTotal([d], size) > 0)) {
+      alert(`Size ${size} has quantities linked to customer orders.\n\nUnlink or change those with the 👥 button first.`);
+      return;
+    }
+    const total = sizeColumnTotal(list, size);
+    if (total > 0 && !confirm(`Column ${size} has ${total} entered in it.\n\nDelete the column and those quantities?`)) return;
+    onEdit({ ...order, designs: deleteSizeFrom(designs, idsOf(list), size) }, `Deleted size ${size} from ${order.orderId}`, true);
   }
 
   const rowClass = (received?: boolean, onHold?: boolean) =>
@@ -86,14 +111,39 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
         )}
       </div>
       {designs.length === 0 && <p className="text-xs text-[#1a1916]/40 text-center py-3">No designs yet.</p>}
-      {designs.length > 0 && (
-        <div className="overflow-x-auto border border-black/10 rounded-lg">
+      {groupByName(designs).map(group => {
+        const list = group.items.map(x => x.d);
+        const found = groupSizeKeys(list);
+        const cols = found.length ? found : sizeColumns(order);
+        const first = list[0].id;
+        return (
+        <div key={group.key} className="design-name-group !mb-2">
+          <div className="design-name-group-head !py-1.5">
+            {canEdit && naming?.id === first ? (
+              <input autoFocus value={naming.value} placeholder="Design name"
+                onChange={e => setNaming({ id: first, value: e.target.value })}
+                onBlur={() => commitName(list, naming.value)}
+                onKeyDown={e => e.key === 'Enter' && commitName(list, naming.value)}
+                className="flex-1 rounded px-2 py-0.5 text-sm" />
+            ) : (
+              <span className={`flex-1 text-sm font-extrabold ${canEdit ? 'cursor-pointer' : ''}`}
+                onClick={() => canEdit && setNaming({ id: first, value: group.name })}>{group.name || '(unnamed)'}</span>
+            )}
+            <span className="text-[11px] font-semibold rounded-full bg-white/15 px-2.5 py-0.5">{list.length} code{list.length === 1 ? '' : 's'}</span>
+          </div>
+        <div className="overflow-x-auto">
           <table className="variety-table !text-xs">
             <thead>
               <tr className="bg-[#fafaff] text-[#1a1916]/55">
                 <th className="text-left px-2 py-1.5 font-medium min-w-[110px]">Design code</th>
                 <th className="px-2 py-1.5 font-medium">Photos</th>
-                {cols.map(sz => <th key={sz} className="px-1 py-1.5 font-medium">{sz}</th>)}
+                {cols.map(sz => (
+                  <th key={sz} className="sz-head">
+                    {sz}
+                    {canEdit && <button onClick={() => deleteSize(list, sz)} title="Delete this size column"
+                      className="block mx-auto text-[10px] text-white/70 hover:text-white hover:bg-red-700/60 rounded px-1">✕ del</button>}
+                  </th>
+                ))}
                 <th className="px-2 py-1.5 font-medium text-[#534AB7]">Total</th>
                 <th className="px-1 py-1.5 font-medium">Unit</th>
                 <th className="px-1 py-1.5 font-medium">Rate (₹)</th>
@@ -102,7 +152,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
               </tr>
             </thead>
             <tbody>
-              {designs.map(d => {
+              {list.map(d => {
                 const flat = isFlatVendorRow(d);
                 const dv = flat && (d.varieties ?? []).length === 1 ? d.varieties![0] : null; // blank/Default variety holds the row's data
                 const holder = dv ?? d;
@@ -200,10 +250,15 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
             </tbody>
           </table>
         </div>
-      )}
-      {canEdit && designs.length > 0 && (
-        <button onClick={askAddSize} className="mt-2 text-xs px-2.5 py-1 border border-black/15 rounded-md">+ Add size column</button>
-      )}
+          {canEdit && (
+            <div className="flex flex-wrap justify-between gap-2 px-2 py-1.5 bg-white border-t border-[#F1EFE8]">
+              <button onClick={() => addCode(group.name, cols)} className="text-xs px-2.5 py-1 rounded-md border border-[#D0CCF5] bg-[#F7F6FF] text-[#534AB7]">+ Add design code</button>
+              <button onClick={() => addSize(list)} className="text-xs px-2.5 py-1 rounded-md border border-[#D0CCF5] bg-[#F7F6FF] text-[#534AB7]">+ Add size</button>
+            </div>
+          )}
+        </div>
+        );
+      })}
       {importing && (
         <ImportFromOrdersModal data={data} vo={order} onImport={onPatch} onClose={() => setImporting(false)} />
       )}

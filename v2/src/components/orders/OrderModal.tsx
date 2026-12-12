@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import type { Order, EmbeddedDesign, Priority, BangleType } from '../../types';
 import { uid } from '../../lib/orderUtils';
 import { DEFAULT_SIZES, makeStageFresh } from '../../lib/designUtils';
-import { parseOrderFile, fileToDataUrl, downloadOrderTemplate, type ParsedDesign } from '../../lib/orderImportUtils';
+import { downloadDropdownTemplate } from '../../lib/xlsxTemplate';
+import { useApp } from '../../store/AppContext';
+import { parseOrderFile, fileToDataUrl, type ParsedDesign } from '../../lib/orderImportUtils';
 import { designToEdit, mergeEditedDesign } from '../../lib/orderEdit';
 import { lineCodes } from '../../lib/lineCode';
 
@@ -315,6 +317,7 @@ function DesignSection({
 // ─── Main modal ───────────────────────────────────────────────────────────────
 
 export default function OrderModal({ order, clients, dnames, dcodes, knownTags, onSave, onClose }: Props) {
+  const vocabUnits = useApp().state.data.vocabulary?.units ?? ['pcs', 'pairs', 'jotta'];
   const isEdit = order !== null;
 
   // Order-level fields
@@ -452,7 +455,7 @@ export default function OrderModal({ order, clients, dnames, dcodes, knownTags, 
             <div className="space-y-2">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <p className="text-xs font-semibold text-[#534AB7]">📤 Import from file <span className="font-normal text-[#1a1916]/55">— auto-fills all fields</span></p>
-                <button type="button" onClick={downloadOrderTemplate}
+                <button type="button" onClick={() => downloadDropdownTemplate(clients, dnames, dcodes, vocabUnits, false)}
                   className="text-xs bg-[#534AB7] hover:bg-[#6259c8] text-white px-3 py-1.5 rounded-lg font-medium transition-colors">
                   📥 Download Excel Template
                 </button>

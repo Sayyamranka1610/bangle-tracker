@@ -28,6 +28,7 @@ interface Props {
   onHoldToggle: (order: VendorOrder, designId: string) => void;
   onDesignsEdit: (next: VendorOrder, detail: string, immediate: boolean) => void;
   onMarkSent: (order: VendorOrder, via: SentVia) => void;
+  onDuplicate: (order: VendorOrder) => void;
 }
 
 const priorityColors: Record<string, string> = {
@@ -40,7 +41,7 @@ const priorityLabels: Record<string, string> = {
   normal: '', urgent: '⚡ Urgent', critical: '🔴 Critical',
 };
 
-export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit, onMarkSent }: Props) {
+export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit, onMarkSent, onDuplicate }: Props) {
   const [receiving, setReceiving] = useState(false);
   const [showDesigns, setShowDesigns] = useState(false);
   const [whoDesignId, setWhoDesignId] = useState<string | null>(null);
@@ -187,6 +188,10 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
           (adds which customer(s) each pooled row is for) */}
       {(order.designs?.length ?? 0) > 0 && (
         <div className="flex gap-1.5 mb-3">
+          {canEdit && (
+            <button onClick={() => onDuplicate(order)} title="Duplicate this vendor order"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-xs">⎘ Copy</button>
+          )}
           <button onClick={() => exportVendorCSV([order], order.orderId)} title="Export this vendor order (CSV)"
             className="px-3 py-1.5 rounded-lg bg-white hover:bg-black/[0.06] border border-black/15 text-xs">📥</button>
           <button

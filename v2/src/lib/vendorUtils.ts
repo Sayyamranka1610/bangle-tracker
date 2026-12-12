@@ -139,3 +139,31 @@ export function computeVendorStats(orders: VendorOrder[]): VendorStats {
   });
   return s;
 }
+
+// ─── Duplicate (Phase 1 duplicateVendorOrder) ───────────────────────────────
+// Same vendor, designs, quantities and photos; new numbers, today's date, no
+// deadline. Unlike Phase 1, customer links and received ticks are NOT copied:
+// a copy that still pointed at the same customers would count them twice.
+export function duplicateVendorOrder(src: VendorOrder, all: VendorOrder[], newId: () => string): VendorOrder {
+  const copy: VendorOrder = JSON.parse(JSON.stringify(src));
+  copy.id = newId();
+  copy.orderId = genVendorOrderId(all);
+  copy.createdAt = Date.now();
+  copy.startDate = new Date().toISOString().slice(0, 10);
+  delete copy.deliveryDate;
+  copy.status = 'pending';
+  copy.archived = false;
+  delete copy.archivedAt;
+  copy.designs = (copy.designs ?? []).map(d => {
+    const nd = { ...d, id: newId() };
+    delete nd.sources; delete nd.manualSizes; delete nd.sourceCoId; delete nd.sourceCoNum;
+    delete nd.received; delete nd.receivedAt;
+    if (nd.varieties) nd.varieties = nd.varieties.map(v => {
+      const nv = { ...v, id: newId() };
+      delete nv.sourceCoId; delete nv.received; delete nv.receivedAt;
+      return nv;
+    });
+    return nd;
+  });
+  return copy;
+}

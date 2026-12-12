@@ -1,12 +1,18 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import type { VendorOrder, Priority, VendorStatus, VendorOrderType } from '../../types';
+import type { VendorOrder, VendorDesign, Priority, VendorStatus, VendorOrderType } from '../../types';
+import { parseVendorFile } from '../../lib/orderImportUtils';
+import { downloadDropdownTemplate } from '../../lib/xlsxTemplate';
+import { uid } from '../../lib/orderUtils';
 import { ALL_STATUSES, STATUS_LABELS, genVendorOrderId } from '../../lib/vendorUtils';
 
 interface Props {
   order: VendorOrder | null;   // null = create mode
   allOrders: VendorOrder[];
   vendors: string[];
-  onSave: (order: VendorOrder) => void;
+  dnames: string[];
+  dcodes: string[];
+  units: string[];
+  onSave: (order: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }) => void;
   onClose: () => void;
 }
 
@@ -18,7 +24,7 @@ const priorities: { value: Priority; label: string }[] = [
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
-export default function VendorModal({ order, allOrders, vendors, onSave, onClose }: Props) {
+export default function VendorModal({ order, allOrders, vendors, dnames, dcodes, units, onSave, onClose }: Props) {
   const isEdit = order !== null;
 
   const [vendor, setVendor]           = useState(order?.vendor ?? '');
@@ -29,6 +35,36 @@ export default function VendorModal({ order, allOrders, vendors, onSave, onClose
   const [status, setStatus]           = useState<VendorStatus>(order?.status ?? 'pending');
   const [notes, setNotes]             = useState(order?.notes ?? '');
   const [acOpen, setAcOpen]           = useState(false);
+  const [imported, setImported]       = useState<VendorDesign[]>([]);
+  const [importStatus, setImportStatus] = useState('');
+
+  // Names are matched ignoring capitals, as in the current app.
+  const known = (list: string[], name: string) => list.find(x => x.toLowerCase() === name.toLowerCase());
+
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const parsed = await parseVendorFile(file);
+      if (!parsed) { setImportStatus('⚠️ Could not read that file — check it matches the template.'); return; }
+      if (parsed.client) setVendor(known(vendors, parsed.client) ?? parsed.client);
+      if (parsed.orderType) setType(parsed.orderType);
+      if (parsed.startDate) setStartDate(parsed.startDate);
+      if (parsed.deliveryDate) setDeliveryDate(parsed.deliveryDate);
+      if (parsed.notes) setNotes(parsed.notes);
+      const designs: VendorDesign[] = parsed.designs.map(d => {
+        const line = d.varieties[0];
+        return {
+          id: uid(), name: known(dnames, d.name) ?? d.name, code: d.code,
+          sizes: { ...line.sizes }, varieties: [], images: [],
+          unit: line.unit || 'pcs', ...(line.rate !== undefined ? { rate: line.rate } : {}),
+        };
+      });
+      setImported(designs);
+      setImportStatus(designs.length ? `✅ ${designs.length} design code(s) loaded from the file.` : '⚠️ No filled rows found in the file.');
+    } catch {
+      setImportStatus('⚠️ Could not read that file.');
+    }
+  }
 
   const filteredVendors = vendors.filter(
     v => v.toLowerCase().includes(vendor.toLowerCase()) && v !== vendor,
@@ -48,7 +84,7 @@ export default function VendorModal({ order, allOrders, vendors, onSave, onClose
       ...(order ?? {
         id: 'vo_' + Date.now(),
         orderId: genVendorOrderId(allOrders),
-        designs: [],
+        designs: imported,
       }),
       vendor: vendor.trim(),
       type,
@@ -58,7 +94,13 @@ export default function VendorModal({ order, allOrders, vendors, onSave, onClose
       status,
       notes: notes.trim() || undefined,
     };
-    onSave(saved);
+    const newNames = {
+      vendors: known(vendors, saved.vendor) ? [] : [saved.vendor],
+      dnames: [...new Set(imported.map(d => d.name ?? '').filter(n => n && !known(dnames, n)))],
+    };
+    if (imported.length && (newNames.vendors.length || newNames.dnames.length)
+      && !confirm(`New names not in your lists yet:\n\n${[...newNames.vendors.map(n => `Vendor: ${n}`), ...newNames.dnames.map(n => `Design: ${n}`)].join('\n')}\n\nAdd them and create the order?`)) return;
+    onSave(saved, imported.length ? newNames : undefined);
   }
 
   return (
@@ -66,13 +108,25 @@ export default function VendorModal({ order, allOrders, vendors, onSave, onClose
       className="fixed inset-0 bg-black/60 z-40 flex items-center justify-center p-4"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white border border-black/10 rounded-2xl w-full max-w-md shadow-2xl">
+      <div className="bg-white border border-black/10 rounded-2xl w-full max-w-md shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="px-6 py-4 border-b border-black/10 flex items-center justify-between">
           <h2 className="text-[#1a1916] font-semibold">{isEdit ? 'Edit Vendor Order' : 'New Vendor Order'}</h2>
           <button onClick={onClose} className="text-[#1a1916]/55 hover:text-[#1a1916] text-xl leading-none">×</button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {!isEdit && (
+            <div className="rounded-lg border border-dashed border-[#AFA9EC] bg-[#F7F6FF] p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-[#534AB7]">📤 Import from file</span>
+                <button type="button" onClick={() => downloadDropdownTemplate(vendors, dnames, dcodes, units, true)}
+                  className="text-[11px] px-2.5 py-1 rounded-md bg-[#534AB7] text-white">📥 Download Excel Template</button>
+              </div>
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={e => readFile(e.target.files?.[0])} className="text-xs w-full" />
+              {importStatus && <p className="text-xs text-[#0F6E56]">{importStatus}</p>}
+            </div>
+          )}
+
           {/* Vendor name */}
           <div className="relative">
             <label className="block text-xs text-[#1a1916]/70 mb-1">Vendor name *</label>

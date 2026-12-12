@@ -6,7 +6,7 @@ import { sortSizeKeys } from './vendorDesignEdit';
 
 interface Sized {
   id: string;
-  name: string;
+  name?: string;
   sizes?: Record<string, number>;
   varieties?: { sizes?: Record<string, number> }[];
 }
@@ -15,7 +15,7 @@ const sorted = (sizes: Record<string, number>) =>
   Object.fromEntries(sortSizeKeys(Object.keys(sizes)).map(k => [k, sizes[k]]));
 
 /** Designs that share a name print and edit as one table. Unnamed ones stay separate. */
-export function groupByName<T extends { id: string; name: string }>(designs: T[]): { key: string; name: string; items: { d: T; di: number }[] }[] {
+export function groupByName<T extends { id: string; name?: string }>(designs: T[]): { key: string; name: string; items: { d: T; di: number }[] }[] {
   const groups: { key: string; name: string; items: { d: T; di: number }[] }[] = [];
   designs.forEach((d, di) => {
     const key = (d.name ?? '').trim() ? `n:${d.name}` : `id:${d.id}`;
