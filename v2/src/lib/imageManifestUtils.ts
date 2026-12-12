@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { AppData, DesignImage } from '../types';
 import { fetchLibrary } from './imageLibrary';
 
@@ -6,11 +7,11 @@ import { fetchLibrary } from './imageLibrary';
 // file is the map that lets them be re-attached if the data were ever lost.
 
 type Row = (string | number)[];
-const HEADER: Row = ['Type', 'Order ID', 'Client / Vendor', 'Design Name', 'Design Code', 'Variety', 'Photo #', 'Image URL', 'Status'];
+const HEADER: Row = ['Type', 'Order ID', 'Client / Vendor', 'Design Name', 'Design Code', 'Photo #', 'Image URL', 'Status'];
 
 interface Holder { name?: string; code?: string; images?: DesignImage[]; varieties?: { name?: string; images?: DesignImage[] }[] }
 
-function addImgRows(rows: Row[], type: string, orderId: string, party: string, d: Holder, varName: string, imgs?: DesignImage[]) {
+function addImgRows(rows: Row[], type: string, orderId: string, party: string, d: Holder, code: string, imgs?: DesignImage[]) {
   (imgs ?? []).forEach((img, i) => {
     const s = img?.data ?? '';
     let url: string, status: string;
@@ -18,7 +19,7 @@ function addImgRows(rows: Row[], type: string, orderId: string, party: string, d
     else if (s.startsWith('data:')) { url = '(base64 - not yet in cloud)'; status = '⚠️ Local only - run Migrate Images in the old app'; }
     else if (s.startsWith('__IDB__')) { url = '(stored on another device only)'; status = '⚠️ Device-local - run Migrate Images in the old app'; }
     else return;
-    rows.push([type, orderId, party, d.name ?? '', d.code ?? '', varName, i + 1, url, status]);
+    rows.push([type, orderId, party, d.name ?? '', code, i + 1, url, status]);
   });
 }
 
@@ -26,11 +27,11 @@ export function buildImageManifestRows(data: AppData): Row[] {
   const rows: Row[] = [HEADER];
   for (const o of data.orders ?? []) for (const d of (o.designs ?? []) as Holder[]) {
     addImgRows(rows, 'Customer Order', o.orderId ?? '', o.client ?? '', d, '(design)', d.images);
-    for (const v of d.varieties ?? []) addImgRows(rows, 'Customer Order', o.orderId ?? '', o.client ?? '', d, v.name ?? '', v.images);
+    for (const v of d.varieties ?? []) addImgRows(rows, 'Customer Order', o.orderId ?? '', o.client ?? '', d, lineCode(d, v), v.images);
   }
   for (const vo of data.vendorOrders ?? []) for (const d of (vo.designs ?? []) as Holder[]) {
     addImgRows(rows, 'Vendor Order', vo.orderId ?? '', vo.vendor ?? '', d, '(design)', d.images);
-    for (const v of d.varieties ?? []) addImgRows(rows, 'Vendor Order', vo.orderId ?? '', vo.vendor ?? '', d, v.name ?? '', v.images);
+    for (const v of d.varieties ?? []) addImgRows(rows, 'Vendor Order', vo.orderId ?? '', vo.vendor ?? '', d, lineCode(d, v), v.images);
   }
   return rows;
 }

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { BangleType } from '../types';
+import { lineCodes } from './lineCode';
 
 // ─── Bulk order import — CSV + Excel (mirrors Phase 1's processOrderFile) ────
 // Photo-of-order-sheet import was never actually implemented in Phase 1 either
@@ -48,9 +49,8 @@ function parseDateCell(raw: unknown): string {
   return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
 }
 
-// Groups rows into designs by (name+code) — mirrors groupIntoDesigns() exactly.
-// vIdx=-1 (CNC sections): every qty-bearing row becomes its own 'Default' variety.
-// vIdx>=0 (Dye Gold sections): rows sharing name+code become multiple varieties.
+// Reads the rows of one sheet section into one entry per design code.
+// vIdx is the "Variety" column of older sheets (-1 when there is none).
 // rIdx/nIdx (both optional, -1 if the sheet has no such column): Rate and Note
 // are read when present, blank is ignored. Unit is NOT defaulted to 'pcs'
 // here — a blank unit is collected into unitIssues instead, so the caller can
@@ -88,29 +88,40 @@ function groupIntoDesigns(
       designMap.push(design);
     }
 
-    const existingNames = design.varieties.map(v => v.name);
-    let finalVName = vName;
-    if (existingNames.includes(finalVName)) {
-      let n = 2;
-      while (existingNames.includes(`${finalVName} ${n}`)) n++;
-      finalVName = `${finalVName} ${n}`;
-    }
     const sizes: Record<string, number> = {};
     allSizes.forEach(sz => { sizes[sz] = parseInt(String(row[szIdxMap[sz]])) || 0; });
 
     const unit = uIdx >= 0 ? String(row[uIdx] ?? '').trim() : '';
-    if (!unit) unitIssues.push(`${lastDN || '?'}${lastDC ? ` (${lastDC})` : ''} — ${finalVName}`);
+    if (!unit) unitIssues.push(`${lastDN || '?'}${lastDC ? ` (${lastDC})` : ''}`);
 
-    const variety: ParsedVariety = { name: finalVName, sizes, unit: unit || 'pcs' };
     const rawRate = rIdx >= 0 ? parseFloat(String(row[rIdx])) : NaN;
-    if (isFinite(rawRate) && rawRate > 0) variety.rate = rawRate;
-    const rawNote = nIdx >= 0 ? String(row[nIdx] ?? '').trim() : '';
-    if (rawNote) variety.note = rawNote;
+    const rate = isFinite(rawRate) && rawRate > 0 ? rawRate : undefined;
+    const note = (nIdx >= 0 ? String(row[nIdx] ?? '').trim() : '') || undefined;
 
-    design.varieties.push(variety);
+    // Rows that name no line of their own are the same design code: add them up.
+    const same = rawVName ? undefined : design.varieties.find(v =>
+      v.name === vName && v.unit === (unit || 'pcs') && v.rate === rate && v.note === note);
+    if (same) {
+      allSizes.forEach(sz => { same.sizes[sz] = (same.sizes[sz] ?? 0) + sizes[sz]; });
+      return;
+    }
+    const line: ParsedVariety = { name: vName, sizes, unit: unit || 'pcs' };
+    if (rate !== undefined) line.rate = rate;
+    if (note) line.note = note;
+    design.varieties.push(line);
   });
 
-  return { designs: designMap.filter(d => d.name && d.varieties.length > 0), unitIssues };
+  // One design per line, known by its code. A sheet that still has a "Variety"
+  // column (the old template) gets the same codes the order screens show.
+  const designs = designMap.filter(d => d.name && d.varieties.length > 0).flatMap(d => {
+    const codes = lineCodes(d);
+    return d.varieties.map((v, i) => ({
+      name: d.name,
+      code: d.code || d.varieties.length > 1 ? codes[i] : '',
+      varieties: [{ ...v, name: '' }],
+    }));
+  });
+  return { designs, unitIssues };
 }
 
 // ─── CSV ──────────────────────────────────────────────────────────────────────
@@ -318,12 +329,12 @@ export function buildOrderTemplateWorkbook(): XLSX.WorkBook {
     ['Design Name', 'Design Code', ...sizeCols, 'Unit', 'Rate (₹)', 'Note'],
     ...Array.from({ length: 10 }, () => ['', '', ...sizeCols.map(() => ''), 'pcs', '', '']),
     [],
-    ['DYE GOLD DESIGNS & VARIETIES'],
-    ['Design Name', 'Design Code', 'Variety', ...sizeCols, '2/12', 'Unit', 'Rate (₹)', 'Note'],
-    ...Array.from({ length: 20 }, () => ['', '', '', ...sizeCols.map(() => ''), '', 'pcs', '', '']),
+    ['DYE GOLD DESIGNS'],
+    ['Design Name', 'Design Code', ...sizeCols, '2/12', 'Unit', 'Rate (₹)', 'Note'],
+    ...Array.from({ length: 20 }, () => ['', '', ...sizeCols.map(() => ''), '', 'pcs', '', '']),
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 22 }];
+  ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 22 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Order');
   return wb;

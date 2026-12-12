@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { AppData, Order, EmbeddedDesign, DesignVariety, DesignImage, VendorOrder, VendorPipelineFields } from '../../types';
-import { uid } from '../../lib/orderUtils';
 import { DEFAULT_SIZES } from '../../lib/designUtils';
 import { qtyTab } from '../../lib/qtyTab';
 import { dedupedVendorsOfType, setPipeVendor, setKarigarVendor, setPlatingVendor, toggleReceived, toggleVarietyDone, setHold, clearHold } from '../../lib/coStageUtils';
-import { isSingleRow, patchSingleRow, setSingleRowSize, singleRow, singleRowDone, singleRowSizes, splitIntoVarieties } from '../../lib/singleRow';
+import { lineCode } from '../../lib/lineCode';
+import { isSingleRow, patchSingleRow, setSingleRowSize, singleRow, singleRowDone, singleRowSizes } from '../../lib/singleRow';
 import { toggleDesignComplete } from '../../lib/coStageUtils';
 import { karigarHistory, suggestionFor, type KarigarSuggestion } from '../../lib/karigarHistoryUtils';
 import PhotoPickerModal from '../designs/PhotoPickerModal';
@@ -36,7 +36,7 @@ function VendorCell({
   holder: VendorPipelineFields;
   onChange: (next: VendorPipelineFields) => void;
   canEdit: boolean;
-  /** Karigar History suggestion — "who last made this exact design/variety".
+  /** Karigar History suggestion — "who last made this exact design code".
    *  Only ever passed for the Karigar cell; never auto-assigns, just offers
    *  a click-to-fill chip when the box is still empty. */
   suggestion?: KarigarSuggestion | null;
@@ -87,7 +87,6 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
   const khist = useMemo(() => karigarHistory(data), [data]);
   const [editingName, setEditingName] = useState<{ di: number; value: string } | null>(null);
   const [editingCode, setEditingCode] = useState<{ di: number; value: string } | null>(null);
-  const [editingVarName, setEditingVarName] = useState<{ di: number; vi: number; value: string } | null>(null);
   // Special-request note editor (retail addition, Aug 2026)
   const [noteEdit, setNoteEdit] = useState<{ di: number; vi: number } | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
@@ -123,13 +122,6 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
     const d = order.designs[di];
     onDesignChange(di, { ...d, code: value });
     setEditingCode(null);
-  }
-
-  function commitVarName(di: number, vi: number, value: string) {
-    const d = order.designs[di];
-    const varieties = d.varieties!.map((v, i) => i === vi ? { ...v, name: value } : v);
-    onDesignChange(di, { ...d, varieties });
-    setEditingVarName(null);
   }
 
   const rowAt = (di: number, vi: number): DesignVariety | undefined => {
@@ -178,7 +170,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
     const v = rowAt(di, vi);
     if (!v) return;
     const d = order.designs[di];
-    const label = `${d.code || 'this design'}${!isSingleRow(d) && v.name ? ` — ${v.name}` : ''}`;
+    const label = lineCode(d, isSingleRow(d) ? null : v);
     if (v.onHold) {
       const next = prompt(`Hold reason for ${label}:\n\n(clear the text and press OK to take it off hold)`, v.holdReason ?? '');
       if (next === null) return; // cancelled
@@ -190,29 +182,13 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
     updateVarietyFields(di, vi, setHold(v, reason.trim()));
   }
 
-  function addVariety(di: number) {
-    const d = order.designs[di];
-    if (isSingleRow(d)) {
-      if (d.importedToVOId) { alert('This design is already in a vendor order, so it cannot be split into varieties.'); return; }
-      onDesignChange(di, splitIntoVarieties(d, uid));
-      return;
-    }
-    const szKeys = d.sizes ? Object.keys(d.sizes) : DEFAULT_SIZES;
-    const newV: DesignVariety = {
-      id: uid(),
-      name: `Variety ${(d.varieties?.length ?? 0) + 1}`,
-      sizes: Object.fromEntries(szKeys.map(s => [s, 0])),
-      images: [],
-      unit: 'pcs',
-    };
-    onDesignChange(di, { ...d, varieties: [...(d.varieties ?? []), newV] });
-  }
-
   function removeVariety(di: number, vi: number) {
     const d = order.designs[di];
     if ((d.varieties?.length ?? 0) <= 1) return;
+    if (!confirm(`Remove line ${lineCode(d, d.varieties![vi])} and its quantities?`)) return;
     const varieties = d.varieties!.filter((_, i) => i !== vi);
-    onDesignChange(di, { ...d, varieties });
+    const sizes = Object.fromEntries(Object.keys(d.sizes ?? {}).map(s => [s, varieties.reduce((a, v) => a + (Number(v.sizes?.[s]) || 0), 0)]));
+    onDesignChange(di, { ...d, varieties, sizes });
   }
 
   function handleAddDesign() {
@@ -276,7 +252,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
               )}
             </div>
 
-            {/* Design-level photos (flat/CNC rows use these; dye-gold rows use per-variety photos below) */}
+            {/* Design-level photos */}
             <div className="px-4 py-2 border-b border-black/[0.07]">
               <PhotoStrip
                 label={design.code || design.name}
@@ -288,12 +264,12 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
               />
             </div>
 
-            {/* Size / variety grid */}
+            {/* Size grid */}
             <div className="p-4 overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-black/10">
-                    <th className="text-left pr-3 py-1.5 text-[#1a1916]/55 font-normal">Variety</th>
+                    <th className="text-left pr-3 py-1.5 text-[#1a1916]/55 font-normal">Code</th>
                     <th className="text-left px-2 py-1.5 text-[#1a1916]/40 font-normal">Photo</th>
                     {sizeKeys.map(sz => (
                       <th key={sz} className="text-center px-2 py-1.5 text-[#1a1916]/55 font-normal">{sz}</th>
@@ -314,24 +290,13 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                   {rows.map((v, vi) => {
                     const total = sizeKeys.reduce((a, sz) => a + (Number(sizesOf(v)[sz]) || 0), 0);
                     const done = isFlatRow ? singleRowDone(design) : !!v.done;
-                    const isEditingName = editingVarName?.di === di && editingVarName.vi === vi;
+                    const code = lineCode(design, isFlatRow ? null : v);
 
                     return (
                       <tr key={v.id} className={`border-b border-black/[0.07] ${v.onHold ? 'border-l-4 border-l-amber-400' : done ? 'border-l-4 border-l-green-500' : ''}`}>
                         <td className="pr-3 py-1.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            {isFlatRow ? <span className="text-[#1a1916]/40">—</span> : canEdit && isEditingName ? (
-                              <input autoFocus value={editingVarName.value}
-                                onChange={e => setEditingVarName({ di, vi, value: e.target.value })}
-                                onBlur={() => commitVarName(di, vi, editingVarName.value)}
-                                onKeyDown={e => e.key === 'Enter' && commitVarName(di, vi, editingVarName.value)}
-                                className="w-24 bg-black/[0.06] border border-[#534AB7] rounded px-1.5 py-0.5 text-[#1a1916] text-xs focus:outline-none" />
-                            ) : (
-                              <span
-                                className={`text-[#1a1916]/80 ${canEdit ? 'cursor-pointer hover:text-[#1a1916]' : ''}`}
-                                onClick={() => canEdit && setEditingVarName({ di, vi, value: v.name })}
-                              >{v.name}</span>
-                            )}
+                            <span className="font-mono font-semibold text-[#3C3489]">{code}</span>
                             {v.onHold && (
                               <button onClick={() => canEdit && handleToggleHold(di, vi)}
                                 title={`⏸ On hold — ${v.holdReason || '(no reason given)'}. Click to edit or take off hold.`}
@@ -343,7 +308,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                         </td>
                         <td className="px-2 py-1.5">
                           <PhotoStrip
-                            label={v.name}
+                            label={code}
                             images={(isFlatRow ? design.varieties?.[0]?.images : v.images) ?? []}
                             canEdit={canEdit && !isFlatRow}
                             onAdd={() => setPicker({ di, vi })}
@@ -397,7 +362,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                         <td className="px-1 py-1.5">
                           <VendorCell label="Karigar" vendorField="assignedVendor" receivedField="karigarReceived"
                             vendors={karigarVendors} holder={v} canEdit={canEdit}
-                            suggestion={suggestionFor(khist, design.code ?? '', isFlatRow ? '' : v.name)}
+                            suggestion={suggestionFor(khist, code)}
                             onChange={patch => updateVarietyFields(di, vi, patch)} />
                         </td>
                         <td className="px-1 py-1.5">
@@ -460,7 +425,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                           <span className="text-amber-700 text-xs pt-1.5">📌</span>
                           <div className="flex-1">
                             <label className="block text-[10px] uppercase tracking-wide text-amber-700 mb-1">
-                              Special request — {(!isFlatRow && rows[noteEdit.vi]?.name) || 'this row'}
+                              Special request — {lineCode(design, isFlatRow ? null : rows[noteEdit.vi])}
                             </label>
                             {canEdit ? (
                               <textarea
@@ -509,12 +474,6 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                 </tbody>
               </table>
 
-              {canEdit && (
-                <button onClick={() => addVariety(di)}
-                  className="mt-2 text-xs text-[#534AB7] hover:text-[#1a1916] transition-colors">
-                  + Add variety
-                </button>
-              )}
             </div>
           </div>
         );

@@ -37,7 +37,7 @@ function designBlock(order: Order, rows: CatalogRow[], sizes: string[], opts: Pr
   const cell = 'padding:5px 7px;text-align:center';
   const cols = sizes.length + 2 + (opts.rate ? 1 : 0);
   const body = rows.map(r => {
-    const label = r.isFlat ? '' : `<tr style="background:#F8F7FF"><td colspan="${cols}" style="padding:2px 8px;font-size:11px;color:#6C64CC">└ ${esc(r.varName)}</td></tr>`;
+    const label = r.isFlat ? '' : `<tr style="background:#F8F7FF"><td colspan="${cols}" style="padding:2px 8px;font-size:11px;color:#6C64CC">└ ${esc(r.line)}</td></tr>`;
     return label + `<tr style="border-bottom:1px solid #E8E7E0">`
       + sizes.map(sz => `<td style="${cell};font-size:15px;font-weight:600">${Number(r.sizes[sz]) || 0}</td>`).join('')
       + `<td style="${cell};font-weight:800;color:#534AB7">${r.qty}</td><td style="${cell};font-size:11px;color:#666">${esc(r.unit)}</td>`
@@ -110,7 +110,7 @@ export function buildOrderHtml(data: AppData, order: Order, opts: PrintOpts): st
     const noted = rows.filter(r => r.note && r.note.trim());
     if (noted.length) {
       notesBlock = `<div style="border:1.5px solid #FFCC80;border-radius:8px;background:#FFFBF2;padding:8px 12px;break-inside:avoid"><div style="font-weight:700;color:#B25000">📌 Special requests</div>${noted.map(r =>
-        `<div style="font-size:12px;color:#6B4A00"><strong>${esc(r.code || r.name || 'Row')}</strong>${r.varName ? ' · ' + esc(r.varName) : ''} — ${esc(r.note)}</div>`).join('')}</div>`;
+        `<div style="font-size:12px;color:#6B4A00"><strong>${esc(r.line)}</strong> — ${esc(r.note)}</div>`).join('')}</div>`;
     }
   }
   return `<div style="border:1.5px solid #534AB7;border-radius:8px;padding:10px 12px;margin-bottom:14px">

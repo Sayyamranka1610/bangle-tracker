@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { StageTemplate, StageGroup, EmbeddedDesign, DesignStage, Order, DesignVariety } from '../types';
 import { orderStatus } from './coStageUtils';
 import { csvEncode, downloadCSV } from './csvUtils';
@@ -137,7 +138,7 @@ export function buildDesignCSVRows(code: string, entries: DesignEntry[]): (strin
     ['=== DESIGN EXPORT ===', 'Code:', code, 'Name:', entries[0]?.design.name ?? ''],
     ['Appears in', entries.length, 'order(s)'],
     [],
-    ['Order ID', 'Client', 'Start Date', 'Priority', 'Status', 'Variety Name', ...allSizes, 'Total Qty'],
+    ['Order ID', 'Client', 'Start Date', 'Priority', 'Status', 'Design Code', ...allSizes, 'Total Qty'],
   ];
 
   entries.forEach(({ order, design }) => {
@@ -145,7 +146,7 @@ export function buildDesignCSVRows(code: string, entries: DesignEntry[]): (strin
     const varieties = design.varieties?.length ? design.varieties : [{ name: '—', sizes: design.sizes ?? {} } as DesignVariety];
     varieties.forEach(v => {
       const sizeVals = allSizes.map(sz => Number(v.sizes?.[sz]) || 0);
-      rows.push([order.orderId, order.client, order.startDate, order.priority, statusLabel, v.name, ...sizeVals, sizeVals.reduce((a, x) => a + x, 0)]);
+      rows.push([order.orderId, order.client, order.startDate, order.priority, statusLabel, lineCode(design, design.varieties?.length ? v : null), ...sizeVals, sizeVals.reduce((a, x) => a + x, 0)]);
     });
   });
 
@@ -171,7 +172,7 @@ export function exportDesignCSV(code: string, entries: DesignEntry[]) {
 // shared subsystem that renders full order detail (all tabs, images, rate
 // sheets). Reproducing that in full for a single design-group print button is
 // out of scope here — this instead opens a focused printable summary (one row
-// per order/variety, sizes + stage progress), which covers the documented gap
+// per order and design code, sizes + stage progress), which covers the documented gap
 // (no per-item print at all) without importing that whole subsystem.
 function esc(s: string): string {
   const d = document.createElement('div');
@@ -194,7 +195,7 @@ export function printDesignGroup(code: string, entries: DesignEntry[]) {
       const total = sizeVals.reduce((a, x) => a + x, 0);
       return `<tr>
         <td>${esc(order.orderId)}</td><td>${esc(order.client)}</td><td>${esc(order.startDate)}</td>
-        <td>${esc(order.priority)}</td><td>${esc(statusLabel)}</td><td>${esc(v.name)}</td>
+        <td>${esc(order.priority)}</td><td>${esc(statusLabel)}</td><td>${esc(lineCode(design, design.varieties?.length ? v : null))}</td>
         ${sizeVals.map(v => `<td style="text-align:center">${v || ''}</td>`).join('')}
         <td style="text-align:center;font-weight:600">${total}</td>
         <td style="text-align:center">${pct}%</td>
@@ -218,7 +219,7 @@ export function printDesignGroup(code: string, entries: DesignEntry[]) {
     </div>
     <div class="print-toolbar" style="margin-bottom:10px"><button onclick="window.print()" style="padding:7px 14px;background:#534AB7;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:12px">🖨️ Print</button></div>
     <table>
-      <thead><tr><th>Order ID</th><th>Client</th><th>Start Date</th><th>Priority</th><th>Status</th><th>Variety</th>${allSizes.map(sz => `<th>${esc(sz)}</th>`).join('')}<th>Total</th><th>Progress</th></tr></thead>
+      <thead><tr><th>Order ID</th><th>Client</th><th>Start Date</th><th>Priority</th><th>Status</th><th>Code</th>${allSizes.map(sz => `<th>${esc(sz)}</th>`).join('')}<th>Total</th><th>Progress</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
     <script>window.addEventListener('load',function(){setTimeout(function(){window.print();},400);});</script>

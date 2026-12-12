@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { DesignImage, Order } from '../types';
 
 // "Upload & Assign" (Phase 1 Photo Manager): the places that need a photo, and
@@ -29,7 +30,7 @@ export function photoSlots(orders: Order[]): PhotoSlot[] {
 
     (d.images ?? []).forEach((img, i) => { if (isBroken(img)) push(null, i, `${base} — photo ${i + 1}`); });
     (d.varieties ?? []).forEach(v => (v.images ?? []).forEach((img, i) => {
-      if (isBroken(img)) push(v.id, i, `${base} › ${v.name} — photo ${i + 1}`);
+      if (isBroken(img)) push(v.id, i, `${base} › ${lineCode(d, v)} — photo ${i + 1}`);
     }));
     const all = [...(d.images ?? []), ...(d.varieties ?? []).flatMap(v => v.images ?? [])];
     if (!all.some(isBroken) && !all.some(isValid)) push(null, null, `${base} — add first photo`);

@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { VendorOrder, VendorDesign, DesignVariety } from '../types';
 import { voQty } from './vendorWhoUtils';
 import { vendorPdfName } from './vendorSend';
@@ -109,12 +110,12 @@ export function printVendorOrder(vo: VendorOrder, opts: PrintVendorOrderOpts): v
     const varieties: DesignVariety[] = d.varieties ?? [];
     let row = `<tr style="background:#EEEDFE;border-bottom:1px solid #D0CCF5">`
       + `<td style="padding:6px 10px;font-weight:700;color:#3C3489">${esc(d.code || d.name || '—')}</td>`
-      + `<td colspan="${szKeys.length}" style="padding:6px 10px;font-size:12px;color:#6C64CC;font-style:italic">${varieties.length} variet${varieties.length === 1 ? 'y' : 'ies'} below</td>`
+      + `<td colspan="${szKeys.length}" style="padding:6px 10px;font-size:12px;color:#6C64CC;font-style:italic">${varieties.length} code${varieties.length === 1 ? '' : 's'} below</td>`
       + `<td></td><td></td></tr>`;
     varieties.forEach(v => {
       const total = szKeys.reduce((a, s) => a + (Number(v.sizes?.[s]) || 0), 0);
       row += `<tr style="border-bottom:1px solid #F1EFE8;background:#fff">`
-        + `<td style="padding:5px 10px;padding-left:20px;color:#555">└ ${esc(v.name || 'Variety')}</td>`
+        + `<td style="padding:5px 10px;padding-left:20px;color:#555">└ ${esc(lineCode(d, v))}</td>`
         + szKeys.map(s => `<td style="padding:5px 8px;text-align:center">${Number(v.sizes?.[s]) || 0}</td>`).join('')
         + `<td style="padding:5px 8px;text-align:center;font-weight:700;color:#534AB7">${total}</td>`
         + `<td style="padding:5px 8px;text-align:center;font-size:12px;color:#777">${esc(v.unit || d.unit || 'pcs')}</td>`

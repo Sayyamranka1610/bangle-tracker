@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { Order, VendorPipelineFields } from '../types';
 import { isFlatDesign } from './coStageUtils';
 
@@ -45,13 +46,13 @@ export function computeTurnaroundRows(orders: Order[]): TurnaroundRow[] {
 
     (order.designs ?? []).forEach(d => {
       const items: VendorPipelineFields[] = isFlatDesign(order, d) ? [d] : (d.varieties ?? []);
-      items.forEach(holder => {
+      items.forEach((holder, i) => {
         const dispatchedAt = holder.dispatchedAt ? new Date(holder.dispatchedAt).getTime() : 0;
         if (!(dispatchedAt > createdAt)) return; // not dispatched yet, or bad data
         const packingStart = holder.platingReceivedAt ?? holder.karigarReceivedAt; // skip-plating fallback
 
         rows.push({
-          orderDbId: order.id, orderLabel: order.orderId || '', client: order.client || '(no client)', code: d.code || '(no code)',
+          orderDbId: order.id, orderLabel: order.orderId || '', client: order.client || '(no client)', code: isFlatDesign(order, d) ? (d.code || '(no code)') : lineCode(d, d.varieties![i]),
           pipeVendor: (holder.pipeVendor && holder.pipeVendor !== '__own__') ? holder.pipeVendor : null,
           karigar: holder.assignedVendor || null,
           platingVendor: (holder.platingVendor && holder.platingVendor !== '__own__') ? holder.platingVendor : null,

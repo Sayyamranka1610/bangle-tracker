@@ -271,3 +271,11 @@ Library folder-upload fixes (06-22) âœ…; print blank-page fixes (06-24/25/29) ðŸ
 
 - **Order design table showed flat designs wrongly.** Designs with no varieties showed all sizes as 0; single "Default" rows did not show karigar/pipe/plating/Done (stored on the design). Fixed: `lib/singleRow.ts` + `DesignsTab.tsx`.
 - **Edit order window rebuilt every design on save**, wiping photos, vendor marks, dispatch, unit, rate, notes. Fixed: `lib/orderEdit.ts` merges into the original. **The preview deployed before this fix still has the fault: do not use Edit order on it.**
+
+## Owner decision 2026-12-12: Phase 2 has NO varieties (done)
+
+- Every line is a design code. New orders, the Excel template and import create no varieties.
+- Older variety orders: one line per old variety (owner chose "A"). Label rule in `v2/src/lib/lineCode.ts`. Stored data is not renamed or rewritten.
+- "Add variety" and variety renaming removed. Do not reintroduce them; current-app variety features are not to be ported.
+- `bangle_v19.html` and its data stay as they are (owner instruction).
+- Also fixed: two queued Assign lines of the same design code are now added up (the second overwrote the first; the current app still does this).

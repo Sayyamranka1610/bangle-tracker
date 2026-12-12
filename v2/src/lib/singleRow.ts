@@ -49,24 +49,3 @@ export function setSingleRowSize(d: EmbeddedDesign, size: string, qty: number): 
   const sizes = { ...singleRowSizes(d), [size]: qty };
   return d.varieties?.length ? { ...d, sizes, varieties: d.varieties.map(v => ({ ...v, sizes: { ...sizes } })) } : { ...d, sizes };
 }
-
-const ROW_FIELDS = [
-  'assignedVendor', 'assignedVendorAt', 'pipeVendor', 'pipeVendorAt', 'platingVendor', 'platingVendorAt',
-  'pipeReceived', 'pipeReceivedAt', 'karigarReceived', 'karigarReceivedAt', 'platingReceived', 'platingReceivedAt',
-  'receivedFromKarigar', 'dispatchedToClient', 'dispatchedAt', 'done', 'onHold', 'holdReason', 'recvQty', 'rejQty',
-  'note', 'unit', 'rate',
-] as const;
-
-/** First "+ Add variety" on a single-row design: its quantities and marks move into Variety 1. */
-export function splitIntoVarieties(d: EmbeddedDesign, newId: () => string): EmbeddedDesign {
-  const view = singleRow(d) as unknown as Record<string, unknown>;
-  const sizes = singleRowSizes(d);
-  const dv = d.varieties?.[0];
-  const first: Record<string, unknown> = { id: dv?.id ?? newId(), name: 'Variety 1', sizes: { ...sizes }, images: dv?.images ?? [] };
-  ROW_FIELDS.forEach(k => { if (view[k] !== undefined) first[k] = view[k]; });
-  const second: DesignVariety = {
-    id: newId(), name: 'Variety 2', images: [], unit: (first.unit as string) || 'pcs',
-    sizes: Object.fromEntries(Object.keys(sizes).map(s => [s, 0])),
-  };
-  return { ...d, sizes: { ...sizes }, varieties: [first as unknown as DesignVariety, second] };
-}

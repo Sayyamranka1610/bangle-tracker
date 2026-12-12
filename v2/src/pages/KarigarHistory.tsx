@@ -29,7 +29,7 @@ export default function KarigarHistory() {
     const q = search.trim().toLowerCase();
     if (!q) return allRows;
     return allRows.filter(r =>
-      `${r.code} ${r.varietyName} ${familyOf(data, r.code, '')} ${r.vendor}`.toLowerCase().includes(q));
+      `${r.code} ${familyOf(data, r.code, '')} ${r.vendor}`.toLowerCase().includes(q));
   }, [allRows, search, data]);
 
   function exportExcel() {
@@ -101,7 +101,7 @@ function KarigarRow({ row, data, open, onToggle, onZoom }: {
   onToggle: () => void;
   onZoom: (img: string) => void;
 }) {
-  const img = useMemo(() => imageForCode(data, row.code, row.varietyName), [data, row.code, row.varietyName]);
+  const img = useMemo(() => imageForCode(data, row.code), [data, row.code]);
   const fam = useMemo(() => familyOf(data, row.code, ''), [data, row.code]);
 
   return (
@@ -118,7 +118,6 @@ function KarigarRow({ row, data, open, onToggle, onZoom }: {
         </td>
         <td className="px-3 py-2 font-semibold text-[#1a1916]">
           {row.code}
-          {row.varietyName && <span className="text-[#1a1916]/55 font-normal"> · {row.varietyName}</span>}
           {row.totalEvents > 1 && <span className="text-[#1a1916]/35 text-[10px] ml-1.5">{open ? '▾' : '▸'} {row.totalEvents}</span>}
         </td>
         <td className="px-3 py-2 text-[#1a1916]/60">{fam}</td>

@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { Order, VendorOrder, VendorDesign, DesignVariety, DesignImage } from '../types';
 import { isFlatDesign, hasOnlyDefault, coStage, type CoStageKey } from './coStageUtils';
 import { uid } from './orderUtils';
@@ -17,7 +18,8 @@ export interface QueueItem {
   client: string;
   code: string;
   name: string;
-  varName: string | null;
+  varName: string | null; // stored label of an older order, carried over unchanged
+  line: string;           // design code shown on screen
   qty: number;
   sizes: Record<string, number>;
   images: DesignImage[];
@@ -32,6 +34,7 @@ export interface AssignRow {
   code: string;
   name: string;
   varName: string | null;
+  line: string;
   qty: number;
   stage: CoStageKey;
   importedToVOId: string | null;
@@ -51,7 +54,7 @@ export function buildAssignRows(order: Order): AssignRow[] {
       const sizes = hasOnlyDefault(d) ? (d.varieties?.[0]?.sizes ?? {}) : (d.sizes ?? {});
       rows.push({
         orderDbId: order.id, designId: d.id, varietyId: null, isFlat: true,
-        code: d.code || '', name: d.name || '', varName: null,
+        code: d.code || '', name: d.name || '', varName: null, line: lineCode(d),
         qty: rowQty(sizes), stage: coStage(d), importedToVOId: d.importedToVOId ?? null,
         thumb: d.images?.[0]?.data ?? null,
       });
@@ -59,7 +62,7 @@ export function buildAssignRows(order: Order): AssignRow[] {
       (d.varieties ?? []).forEach(v => {
         rows.push({
           orderDbId: order.id, designId: d.id, varietyId: v.id, isFlat: false,
-          code: d.code || '', name: d.name || '', varName: v.name || null,
+          code: d.code || '', name: d.name || '', varName: v.name || null, line: lineCode(d, v),
           qty: rowQty(v.sizes), stage: coStage(v), importedToVOId: v.importedToVOId ?? null,
           thumb: v.images?.[0]?.data ?? null,
         });
@@ -80,7 +83,7 @@ export function makeQueueItem(order: Order, row: AssignRow): QueueItem | null {
   return {
     orderDbId: order.id, designId: design.id, varietyId: row.varietyId, isFlat: row.isFlat,
     orderId: order.orderId, client: order.client,
-    code: design.code || '', name: design.name || '', varName: row.varName,
+    code: design.code || '', name: design.name || '', varName: row.varName, line: row.line,
     qty: row.qty, sizes: { ...sizes }, images: images.map(i => ({ ...i })), unit,
   };
 }
@@ -100,8 +103,8 @@ export function buildVendorDesignsFromQueue(queue: QueueItem[]): VendorDesign[] 
     }
     const g = groups.get(key)!;
     if (item.isFlat) {
-      g.sizes = { ...item.sizes };
-      g.images = item.images.map(i => ({ ...i }));
+      Object.entries(item.sizes).forEach(([sz, q]) => { g.sizes[sz] = (g.sizes[sz] ?? 0) + (Number(q) || 0); });
+      item.images.forEach(i => { if (!g.images.some(x => x.data === i.data)) g.images.push({ ...i }); });
       g.unit = item.unit;
     } else {
       g.varieties.push({ id: uid(), name: item.varName ?? '', sizes: { ...item.sizes }, images: item.images.map(i => ({ ...i })), unit: item.unit });
@@ -110,6 +113,10 @@ export function buildVendorDesignsFromQueue(queue: QueueItem[]): VendorDesign[] 
 
   return order.map(key => {
     const g = groups.get(key)!;
+    // A plain line queued together with older variety lines of the same code becomes one more of them.
+    const hasPlain = Object.keys(g.sizes).length > 0;
+    if (g.varieties.length && hasPlain) g.varieties.push({ id: uid(), name: g.code, sizes: g.sizes, images: g.images, unit: g.unit });
+    if (g.varieties.length) { g.isFlat = false; g.images = []; }
     const sizes = g.isFlat ? g.sizes : g.varieties.reduce<Record<string, number>>((acc, v) => {
       Object.entries(v.sizes ?? {}).forEach(([sz, q]) => { acc[sz] = (acc[sz] ?? 0) + (Number(q) || 0); });
       return acc;

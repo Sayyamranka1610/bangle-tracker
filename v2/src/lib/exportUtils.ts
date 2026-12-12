@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import * as XLSX from 'xlsx';
 import type { AppData, Order, VendorOrder } from '../types';
 import { csvEncode, downloadCSV } from './csvUtils';
@@ -66,7 +67,7 @@ export function exportOrdersToExcel(data: AppData, list?: Order[], filePrefix = 
       const sizeVals = allSizes.map(sz => Number(r.sizes[sz]) || 0);
       dvRows.push([
         o.orderId, o.client, o.priority, statusLabel,
-        r.name, r.code, r.varName ?? '—',
+        r.name, r.line,
         ...sizeVals, r.qty, r.unit,
       ]);
     });
@@ -76,13 +77,13 @@ export function exportOrdersToExcel(data: AppData, list?: Order[], filePrefix = 
   ws1['!cols'] = [{ wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 8 }, { wch: 30 }];
   XLSX.utils.book_append_sheet(wb, ws1, 'Summary');
 
-  const dvHeader = ['Order ID', 'Client', 'Priority', 'Status', 'Design Name', 'Design Code', 'Variety', ...allSizes, 'Total Qty', 'Unit'];
+  const dvHeader = ['Order ID', 'Client', 'Priority', 'Status', 'Design Name', 'Design Code', ...allSizes, 'Total Qty', 'Unit'];
   const ws2 = XLSX.utils.aoa_to_sheet([dvHeader, ...dvRows]);
   ws2['!cols'] = [
-    { wch: 12 }, { wch: 20 }, { wch: 10 }, { wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 18 },
+    { wch: 12 }, { wch: 20 }, { wch: 10 }, { wch: 12 }, { wch: 20 }, { wch: 12 },
     ...allSizes.map(() => ({ wch: 7 })), { wch: 10 }, { wch: 8 },
   ];
-  XLSX.utils.book_append_sheet(wb, ws2, 'Design & Variety Breakdown');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Design Breakdown');
 
   XLSX.writeFile(wb, `${filePrefix}_${new Date().toISOString().split('T')[0]}.xlsx`);
 }
@@ -97,10 +98,10 @@ export function ordersCsvRows(data: AppData, orders: Order[]): (string | number)
   const sizeSet = new Set<string>();
   rowsByOrder.forEach(({ rows }) => rows.forEach(r => Object.entries(r.sizes).forEach(([sz, n]) => { if (Number(n) > 0) sizeSet.add(sz); })));
   const sizes = sortSizes([...sizeSet]);
-  const out: (string | number)[][] = [['Order ID', 'Client', 'Start Date', 'Priority', 'Status', 'Design Name', 'Design Code', 'Variety', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Note', 'Order Notes']];
+  const out: (string | number)[][] = [['Order ID', 'Client', 'Start Date', 'Priority', 'Status', 'Design Name', 'Design Code', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Note', 'Order Notes']];
   rowsByOrder.forEach(({ o, rows }) => {
     const status = orderStatus(o) === 'done' ? 'Completed' : 'Pending';
-    rows.forEach(r => out.push([o.orderId, o.client, o.startDate, o.priority, status, r.name, r.code, r.varName ?? '—',
+    rows.forEach(r => out.push([o.orderId, o.client, o.startDate, o.priority, status, r.name, r.line,
       ...sizes.map(sz => Number(r.sizes[sz]) || 0), r.qty, r.unit, r.rate ?? '', r.note ?? '', o.notes ?? '']));
   });
   return out;
@@ -117,15 +118,15 @@ export function vendorCsvRows(vos: VendorOrder[]): (string | number)[][] {
     (d.varieties ?? []).forEach(v => Object.keys(v.sizes ?? {}).forEach(k => sizeSet.add(k)));
   }));
   const sizes = sortSizes([...sizeSet]);
-  const out: (string | number)[][] = [['Vendor Order', 'Vendor', 'Order Date', 'Delivery', 'Design Name', 'Design Code', 'Variety', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Received']];
+  const out: (string | number)[][] = [['Vendor Order', 'Vendor', 'Order Date', 'Delivery', 'Design Name', 'Design Code', ...sizes, 'Total Qty', 'Unit', 'Rate', 'Received']];
   vos.forEach(vo => (vo.designs ?? []).forEach(d => {
     const flat = isFlatVendorRow(d);
     const rows = flat
-      ? [{ name: '—', sizes: d.sizes ?? {}, unit: d.varieties?.[0]?.unit || d.unit, rate: d.varieties?.[0]?.rate ?? d.rate, received: d.received }]
-      : (d.varieties ?? []).map(v => ({ name: v.name || 'Variety', sizes: v.sizes ?? {}, unit: v.unit || d.unit, rate: v.rate, received: v.received }));
+      ? [{ code: d.code ?? '', sizes: d.sizes ?? {}, unit: d.varieties?.[0]?.unit || d.unit, rate: d.varieties?.[0]?.rate ?? d.rate, received: d.received }]
+      : (d.varieties ?? []).map(v => ({ code: lineCode(d, v), sizes: v.sizes ?? {}, unit: v.unit || d.unit, rate: v.rate, received: v.received }));
     rows.forEach(r => {
       const vals = sizes.map(sz => Number((r.sizes as Record<string, number>)[sz]) || 0);
-      out.push([vo.orderId, vo.vendor, vo.startDate, vo.deliveryDate ?? '', d.name ?? '', d.code ?? '', r.name,
+      out.push([vo.orderId, vo.vendor, vo.startDate, vo.deliveryDate ?? '', d.name ?? '', r.code,
         ...vals, vals.reduce((a, b) => a + b, 0), r.unit || 'pcs', r.rate ?? '', r.received ? 'Yes' : 'No']);
     });
   }));

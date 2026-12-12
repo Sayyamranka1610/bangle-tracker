@@ -121,13 +121,13 @@ export function buildPoolGroups(
         if (row.qty <= 0) return;
 
         const key = mode === 'plating'
-          ? `${row.code}||${row.finish}`
-          : row.code || `(no code)::${row.name}`;
+          ? `${row.line}||${row.finish}`
+          : row.code ? row.line : `(no code)::${row.name}`;
 
         if (!groups.has(key)) {
           groups.set(key, {
             key,
-            code: row.code || '(no code)',
+            code: row.code ? row.line : '(no code)',
             family: row.family,
             names: [],
             finishes: [],

@@ -73,8 +73,7 @@ function VendorSummaryRow({ row, vendorOrders }: { row: import('../../lib/coStag
     <div className="px-3 py-2 flex flex-wrap items-baseline gap-2 text-xs">
       <span className="font-medium text-[#1a1916] min-w-[120px]">
         {row.designName || '—'}
-        {row.varName && <span className="text-[#1a1916]/55"> · <em>{row.varName}</em></span>}
-        {!row.varName && row.designCode && <span className="ml-1 text-[10px] bg-black/[0.06] text-[#1a1916]/60 rounded px-1.5 py-0.5">{row.designCode}</span>}
+        {row.designCode && <span className="ml-1 text-[10px] bg-black/[0.06] text-[#1a1916]/60 rounded px-1.5 py-0.5">{row.designCode}</span>}
       </span>
       <span className="flex flex-wrap gap-1 flex-1">
         {nonZero.length

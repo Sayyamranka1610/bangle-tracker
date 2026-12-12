@@ -314,7 +314,7 @@ function PoolCard({
                       {c.excluded && <span className="ml-1.5 text-[10px] font-bold text-red-700 no-underline">excluded</span>}
                     </div>
                     <div className="text-[10px] text-[#1a1916]/45 truncate">
-                      {c.row.orderLabel}{c.row.varName ? ` · ${c.row.varName}` : ''} · {c.row.finish} ·{' '}
+                      {c.row.orderLabel} · {c.row.finish} ·{' '}
                       {orderSizes(Object.keys(c.row.sizes)).map(s => `${s}×${c.row.sizes[s]}`).join(', ')}
                     </div>
                   </div>
@@ -572,7 +572,7 @@ export default function Pooling() {
                   onToggle={() => toggle(g.key)}
                   onExtras={e => setExtrasByKey(p => ({ ...p, [g.key]: e }))}
                   familyNote={data.familyNotes?.[family]}
-                  suggestion={mode === 'karigar' ? suggestionFor(khist, g.code, '') : null}
+                  suggestion={mode === 'karigar' ? suggestionFor(khist, g.code) : null}
                   knownUnits={knownUnits}
                   onChooseUnit={u => chooseUnit(g.key, u)}
                   onToggleExcludeRow={toggleExcludeRow}

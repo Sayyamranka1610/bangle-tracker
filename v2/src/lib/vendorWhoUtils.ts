@@ -186,7 +186,7 @@ export function addCandidatesFor(data: AppData, vo: VendorOrder, code: string, l
   const field = coVendorField(vo.type);
   const out: AddCandidate[] = [];
   catalogRows(data).forEach(row => {
-    if ((row.code || '').trim() !== c || row.qty <= 0) return;
+    if (((row.code || '').trim() !== c && row.line !== c) || row.qty <= 0) return;
     const key = `${row.orderDbId}|${row.designId}|${row.varietyId ?? ''}`;
     if (linkedKeys.has(key)) return;
     const found = findSourceHolder(orders, { orderDbId: row.orderDbId, designId: row.designId, varietyId: row.varietyId });

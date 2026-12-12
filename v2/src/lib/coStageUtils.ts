@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { EmbeddedDesign, DesignVariety, Order, VendorPipelineFields } from '../types';
 
 // ─── CO (customer order) production stage tracker ────────────────────────────
@@ -270,7 +271,6 @@ export interface StageRow {
   client: string;
   code: string;
   name: string;
-  varName: string | null;
   qty: number;
 }
 
@@ -281,11 +281,11 @@ export function computeAllStagesRows(orders: Order[]): Record<CoStageKey, StageR
     (order.designs ?? []).forEach(d => {
       if (isFlatDesign(order, d)) {
         const qty = Object.values(hasOnlyDefault(d) ? (d.varieties?.[0]?.sizes ?? {}) : (d.sizes ?? {})).reduce((a, v) => a + (Number(v) || 0), 0);
-        out[coStage(d)].push({ orderDbId: order.id, orderId: order.orderId, client: order.client, code: d.code || '', name: d.name || '—', varName: null, qty });
+        out[coStage(d)].push({ orderDbId: order.id, orderId: order.orderId, client: order.client, code: lineCode(d), name: d.name || '—', qty });
       } else {
-        (d.varieties ?? []).forEach((v, vi) => {
+        (d.varieties ?? []).forEach(v => {
           const qty = Object.values(v.sizes ?? {}).reduce((a, x) => a + (Number(x) || 0), 0);
-          out[coStage(v)].push({ orderDbId: order.id, orderId: order.orderId, client: order.client, code: d.code || '', name: d.name || '—', varName: v.name || `Variety ${vi + 1}`, qty });
+          out[coStage(v)].push({ orderDbId: order.id, orderId: order.orderId, client: order.client, code: lineCode(d, v), name: d.name || '—', qty });
         });
       }
     });
@@ -297,7 +297,6 @@ export function computeAllStagesRows(orders: Order[]): Record<CoStageKey, StageR
 export interface VendorSummaryRow {
   designName: string;
   designCode: string;
-  varName: string | null;
   sizes: Record<string, number>;
   importedToVOId: string | null;
 }
@@ -313,12 +312,12 @@ export function buildVendorSummary(order: Order): { vendor: string; rows: Vendor
     if (isFlatDesign(order, d)) {
       const vendor = d.assignedVendor || '';
       const rowSizes = hasOnlyDefault(d) ? (d.varieties?.[0]?.sizes ?? {}) : (d.sizes ?? {});
-      const row: VendorSummaryRow = { designName: d.name || '', designCode: d.code || '', varName: null, sizes: rowSizes, importedToVOId: d.importedToVOId ?? null };
+      const row: VendorSummaryRow = { designName: d.name || '', designCode: lineCode(d), sizes: rowSizes, importedToVOId: d.importedToVOId ?? null };
       (vendor ? groups.get(vendor) ?? groups.set(vendor, []).get(vendor)! : unassigned).push(row);
     } else {
-      (d.varieties ?? []).forEach((v, vi) => {
+      (d.varieties ?? []).forEach(v => {
         const vendor = v.assignedVendor || '';
-        const row: VendorSummaryRow = { designName: d.name || '', designCode: d.code || '', varName: v.name || `Variety ${vi + 1}`, sizes: v.sizes ?? {}, importedToVOId: v.importedToVOId ?? null };
+        const row: VendorSummaryRow = { designName: d.name || '', designCode: lineCode(d, v), sizes: v.sizes ?? {}, importedToVOId: v.importedToVOId ?? null };
         (vendor ? groups.get(vendor) ?? groups.set(vendor, []).get(vendor)! : unassigned).push(row);
       });
     }

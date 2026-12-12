@@ -1,4 +1,5 @@
-import type { AppData, Order, VendorOrder } from '../types';
+import { lineCode, lineCodes } from './lineCode';
+import type { AppData, Order, VendorOrder, EmbeddedDesign, VendorDesign } from '../types';
 import { hasOnlyDefault } from './coStageUtils';
 import { familyOf } from './familyUtils';
 
@@ -26,30 +27,28 @@ import { familyOf } from './familyUtils';
 
 export interface KarigarEvent {
   code: string;
-  varietyName: string; // '' for a flat/CNC row
   vendor: string;
   at: number; // ms epoch, 0 = unknown
   coLabel: string;
 }
 
-export function khKey(code: string, varietyName: string): string {
-  return `${(code || '').trim()}|${(varietyName || '').trim()}`;
+export function khKey(code: string): string {
+  return (code || '').trim();
 }
 
 export function buildKarigarEvents(data: AppData): KarigarEvent[] {
   const events: KarigarEvent[] = [];
   const seen = new Set<string>();
 
-  function push(code: string | undefined, varietyName: string, vendor: string | undefined, at: number, coLabel: string) {
+  function push(code: string | undefined, vendor: string | undefined, at: number, coLabel: string) {
     const c = (code || '').trim();
     const v = (vendor || '').trim();
     if (!c || !v || v === '__own__') return;
-    const vName = (varietyName || '').trim();
     const day = at ? new Date(at).toISOString().slice(0, 10) : 'unknown';
-    const dedupeKey = `${c}|${vName}|${v}|${day}`;
+    const dedupeKey = `${c}|${v}|${day}`;
     if (seen.has(dedupeKey)) return;
     seen.add(dedupeKey);
-    events.push({ code: c, varietyName: vName, vendor: v, at: at || 0, coLabel: coLabel || '' });
+    events.push({ code: c, vendor: v, at: at || 0, coLabel: coLabel || '' });
   }
 
   (data.vendorOrders ?? []).forEach((vo: VendorOrder) => {
@@ -63,8 +62,8 @@ export function buildKarigarEvents(data: AppData): KarigarEvent[] {
       // customer-order row is keyed (varietyName ''), or the two would be
       // treated as two different designs and double up in the history.
       const isFlat = varieties.length === 0 || (varieties.length === 1 && (varieties[0].name || '').trim().toLowerCase() === 'default');
-      if (isFlat) push(d.code, '', vo.vendor, at, vo.orderId);
-      else varieties.forEach(v => push(d.code, v.name, vo.vendor, at, vo.orderId));
+      if (isFlat) push(d.code, vo.vendor, at, vo.orderId);
+      else varieties.forEach(v => push(lineCode(d, v), vo.vendor, at, vo.orderId));
     });
   });
 
@@ -76,10 +75,10 @@ export function buildKarigarEvents(data: AppData): KarigarEvent[] {
       // the hasOnlyDefault case — matching Phase 1's rule that the UI never
       // writes a flat row's karigar onto its lone "Default" variety.
       if (isFlat) {
-        if (d.assignedVendor) push(d.code, '', d.assignedVendor, d.assignedVendorAt ?? 0, o.orderId);
+        if (d.assignedVendor) push(d.code, d.assignedVendor, d.assignedVendorAt ?? 0, o.orderId);
       } else {
         varieties.forEach(v => {
-          if (v.assignedVendor) push(d.code, v.name, v.assignedVendor, v.assignedVendorAt ?? 0, o.orderId);
+          if (v.assignedVendor) push(lineCode(d, v), v.assignedVendor, v.assignedVendorAt ?? 0, o.orderId);
         });
       }
     });
@@ -91,7 +90,7 @@ export function buildKarigarEvents(data: AppData): KarigarEvent[] {
 export function karigarHistory(data: AppData): Record<string, KarigarEvent[]> {
   const byKey: Record<string, KarigarEvent[]> = {};
   buildKarigarEvents(data).forEach(e => {
-    const k = khKey(e.code, e.varietyName);
+    const k = khKey(e.code);
     (byKey[k] ??= []).push(e);
   });
   Object.values(byKey).forEach(list => list.sort((a, b) => b.at - a.at));
@@ -104,42 +103,31 @@ export interface KarigarSuggestion {
   count: number;
 }
 
-// Top pick for one (code, variety) — most RECENT vendor wins (not most
+// Top pick for one design code — most RECENT vendor wins (not most
 // frequent), since who currently makes a design can change over time.
-export function suggestionFor(history: Record<string, KarigarEvent[]>, code: string, varietyName: string): KarigarSuggestion | null {
-  const list = history[khKey(code, varietyName)];
+export function suggestionFor(history: Record<string, KarigarEvent[]>, code: string): KarigarSuggestion | null {
+  const list = history[khKey(code)];
   if (!list?.length) return null;
   const top = list[0];
   return { vendor: top.vendor, at: top.at, count: list.filter(e => e.vendor === top.vendor).length };
 }
 
-// First available photo for a (code, variety) — checks that exact variety's
-// own photos first, then the design-level/flat photo, then vendor orders.
-export function imageForCode(data: AppData, code: string, varietyName: string): string {
+// First available photo for a design code — the line's own photo first, then
+// the design's, customer orders before vendor orders.
+export function imageForCode(data: AppData, code: string): string {
   const c = (code || '').trim();
   if (!c) return '';
-  const vName = (varietyName || '').trim();
-
-  for (const o of data.orders ?? []) {
-    for (const d of o.designs ?? []) {
-      if ((d.code || '').trim() !== c) continue;
-      if (vName) {
-        const v = (d.varieties ?? []).find(vv => (vv.name || '').trim() === vName);
-        if (v?.images?.length) return v.images[0].data;
-      }
-      const imgs = d.images?.length ? d.images : (d.varieties?.[0]?.images ?? []);
-      if (imgs.length) return imgs[0].data;
-    }
-  }
-  for (const vo of data.vendorOrders ?? []) {
-    for (const d of vo.designs ?? []) {
-      if ((d.code || '').trim() !== c) continue;
-      if (vName) {
-        const v = (d.varieties ?? []).find(vv => (vv.name || '').trim() === vName);
-        if (v?.images?.length) return v.images[0].data;
-      }
-      if (d.images?.length) return d.images[0].data;
-    }
+  const designs: (EmbeddedDesign | VendorDesign)[] = [
+    ...(data.orders ?? []).flatMap(o => o.designs ?? []),
+    ...(data.vendorOrders ?? []).flatMap(o => o.designs ?? []),
+  ];
+  for (const d of designs) {
+    const lines = lineCodes(d);
+    const v = d.varieties?.[lines.indexOf(c)];
+    if (v?.images?.length) return v.images[0].data;
+    if ((d.code || '').trim() !== c && !v) continue;
+    const imgs = d.images?.length ? d.images : (d.varieties?.[0]?.images ?? []);
+    if (imgs.length) return imgs[0].data;
   }
   return '';
 }
@@ -147,7 +135,6 @@ export function imageForCode(data: AppData, code: string, varietyName: string): 
 export interface KarigarHistoryRow {
   key: string;
   code: string;
-  varietyName: string;
   vendor: string;
   at: number;
   count: number;
@@ -160,7 +147,7 @@ export function karigarHistoryRows(data: AppData): KarigarHistoryRow[] {
   return Object.keys(hist).map(key => {
     const list = hist[key], top = list[0];
     return {
-      key, code: top.code, varietyName: top.varietyName, vendor: top.vendor, at: top.at,
+      key, code: top.code, vendor: top.vendor, at: top.at,
       count: list.filter(e => e.vendor === top.vendor).length, totalEvents: list.length, events: list,
     };
   }).sort((a, b) => b.at - a.at);
@@ -177,7 +164,6 @@ export function buildKarigarHistoryExport(data: AppData): KarigarHistoryExportRo
   const rows = karigarHistoryRows(data);
   const current = rows.map(r => ({
     'Design Code': r.code,
-    'Variety': r.varietyName || '',
     'Family': familyOf(data, r.code, ''),
     'Karigar (most recent)': r.vendor,
     'Last Sent': r.at ? new Date(r.at).toISOString().slice(0, 10) : '',
@@ -186,7 +172,6 @@ export function buildKarigarHistoryExport(data: AppData): KarigarHistoryExportRo
   const fullHistory = buildKarigarEvents(data).slice().sort((a, b) => a.at - b.at).map(e => ({
     'Date': e.at ? new Date(e.at).toISOString().slice(0, 10) : '',
     'Design Code': e.code,
-    'Variety': e.varietyName || '',
     'Karigar': e.vendor,
     'Order': e.coLabel,
   }));

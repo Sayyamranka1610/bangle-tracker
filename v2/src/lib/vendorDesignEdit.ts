@@ -1,4 +1,5 @@
 import type { AppData, Order, VendorDesign, VendorOrder, DesignVariety, DesignImage } from '../types';
+import { lineCodes } from './lineCode';
 import { uid } from './orderUtils';
 import { DEFAULT_SIZES } from './designUtils';
 import { isFlatVendorRow } from './vendorUtils';
@@ -63,10 +64,6 @@ export function setVarietySize(vo: VendorOrder, designId: string, varietyId: str
     (d.varieties ?? []).map(v => v.id === varietyId ? { ...v, sizes: { ...v.sizes, [size]: n(val) } } : v)));
 }
 
-export function setVarietyName(vo: VendorOrder, designId: string, varietyId: string, name: string): VendorOrder {
-  return mapDesign(vo, designId, d => ({ ...d, varieties: (d.varieties ?? []).map(v => v.id === varietyId ? { ...v, name } : v) }));
-}
-
 /** unit / rate on the row itself (flat) or on one variety. */
 export function setRowField(vo: VendorOrder, designId: string, varietyId: string | null, patch: { unit?: string; rate?: number | undefined }): VendorOrder {
   return mapDesign(vo, designId, d => {
@@ -105,22 +102,6 @@ export function addDesign(vo: VendorOrder): VendorOrder {
   return { ...vo, designs: [...(vo.designs ?? []), design] };
 }
 
-/** Adds a variety. A plain row that already has quantities keeps them: they move into a first variety
- *  so the design total (always the sum of its varieties) never silently drops to zero. */
-export function addVariety(vo: VendorOrder, designId: string): VendorOrder {
-  return mapDesign(vo, designId, d => {
-    const keys = Object.keys(d.sizes ?? {});
-    const blank = (): DesignVariety => ({ id: uid(), name: '', sizes: Object.fromEntries(keys.map(k => [k, 0])), images: [], unit: d.unit ?? 'pcs' });
-    let existing = d.varieties ?? [];
-    if (existing.length === 0 && keys.some(k => n(d.sizes?.[k]) > 0)) {
-      existing = [{ id: uid(), name: '', sizes: { ...d.sizes }, images: d.images ?? [], unit: d.unit ?? 'pcs', rate: d.rate, received: d.received, receivedAt: d.receivedAt }];
-      return withAggregate({ ...d, images: [], rate: undefined }, [...existing, blank()]);
-    }
-    // A new variety starts at zero, so the design total does not change - leave it exactly as stored.
-    return { ...d, varieties: [...existing, blank()] };
-  });
-}
-
 export function removeVariety(vo: VendorOrder, designId: string, varietyId: string): VendorOrder {
   return mapDesign(vo, designId, d => withAggregate(d, (d.varieties ?? []).filter(v => v.id !== varietyId)));
 }
@@ -151,7 +132,7 @@ export function removeDesign(data: AppData, voId: string, designId: string): { v
   const orders = (data.orders ?? []).map(o => ({
     ...o,
     designs: o.designs.map(d => {
-      const sameCode = (d.code ?? '').trim() === code;
+      const sameCode = (d.code ?? '').trim() === code || lineCodes(d).includes(code);
       if (!sameCode) return d;
       return {
         ...d,

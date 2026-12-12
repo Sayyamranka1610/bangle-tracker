@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, type FormEvent } from 'react';
-import type { Order, EmbeddedDesign, DesignVariety, Priority, BangleType } from '../../types';
+import type { Order, EmbeddedDesign, Priority, BangleType } from '../../types';
 import { uid } from '../../lib/orderUtils';
 import { DEFAULT_SIZES, makeStageFresh } from '../../lib/designUtils';
 import { parseOrderFile, fileToDataUrl, downloadOrderTemplate, type ParsedDesign } from '../../lib/orderImportUtils';
 import { designToEdit, mergeEditedDesign } from '../../lib/orderEdit';
+import { lineCodes } from '../../lib/lineCode';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -48,7 +49,7 @@ const BANGLE_TYPES: { value: BangleType; label: string }[] = [
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
-function emptyVariety(sizes: string[], name: string): ModalVariety {
+function emptyLine(sizes: string[], name = ''): ModalVariety {
   return { id: uid(), name, sizes: Object.fromEntries(sizes.map(s => [s, 0])) };
 }
 
@@ -59,7 +60,7 @@ function emptyDesign(): ModalDesign {
     name: '',
     code: '',
     sizes,
-    varieties: [emptyVariety(sizes, 'Variety 1')],
+    varieties: [emptyLine(sizes)],
   };
 }
 
@@ -94,15 +95,7 @@ function buildEmbeddedDesign(md: ModalDesign): EmbeddedDesign {
   md.varieties.forEach(v => md.sizes.forEach(sz => {
     szObj[sz] = (szObj[sz] ?? 0) + (Number(v.sizes[sz]) || 0);
   }));
-  const varieties: DesignVariety[] = md.varieties.map(v => ({
-    id: v.id,
-    name: v.name,
-    sizes: Object.fromEntries(md.sizes.map(s => [s, Number(v.sizes[s]) || 0])),
-    images: [],
-    unit: v.unit || 'pcs',
-    rate: v.rate,
-    note: v.note,
-  }));
+  const line = md.varieties[0];
   return {
     id: md.id,
     name: md.name,
@@ -110,17 +103,21 @@ function buildEmbeddedDesign(md: ModalDesign): EmbeddedDesign {
     sizes: szObj,
     sizesLocked: true,
     images: [],
-    varieties,
+    varieties: [],
+    unit: line?.unit || 'pcs',
+    ...(line?.rate !== undefined && { rate: line.rate }),
+    ...(line?.note && { note: line.note }),
     stages: makeStageFresh(),
   };
 }
 
-// ─── Variety row component ────────────────────────────────────────────────────
+// ─── Quantity row ────────────────────────────────────────────────────
 
-function VarietyRow({
-  variety, sizes, onChange, onRemove, canRemove,
+function QtyRow({
+  variety, code, sizes, onChange, onRemove, canRemove,
 }: {
   variety: ModalVariety;
+  code: string | null;        // set only when an older order has several lines
   sizes: string[];
   onChange: (updated: ModalVariety) => void;
   onRemove: () => void;
@@ -130,15 +127,7 @@ function VarietyRow({
 
   return (
     <tr className="border-b border-black/[0.07]">
-      {/* Variety name */}
-      <td className="pr-2 py-1.5">
-        <input
-          value={variety.name}
-          onChange={e => onChange({ ...variety, name: e.target.value })}
-          className="w-full bg-white border border-black/10 rounded px-2 py-1 text-[#1a1916] text-xs focus:outline-none focus:border-[#534AB7]"
-          placeholder="Variety name"
-        />
-      </td>
+      {code !== null && <td className="pr-2 py-1.5 font-mono font-semibold text-[#3C3489]">{code}</td>}
       {/* One cell per size */}
       {sizes.map(sz => (
         <td key={sz} className="px-1 py-1.5">
@@ -197,11 +186,6 @@ function DesignSection({
     onChange({ ...design, sizes: next, varieties: updatedVarieties });
   }
 
-  function addVariety() {
-    const newV = emptyVariety(design.sizes, `Variety ${design.varieties.length + 1}`);
-    onChange({ ...design, varieties: [...design.varieties, newV] });
-  }
-
   function updateVariety(i: number, v: ModalVariety) {
     onChange({ ...design, varieties: design.varieties.map((x, j) => j === i ? v : x) });
   }
@@ -209,6 +193,8 @@ function DesignSection({
   function removeVariety(i: number) {
     onChange({ ...design, varieties: design.varieties.filter((_, j) => j !== i) });
   }
+
+  const codes = design.varieties.length > 1 ? lineCodes(design) : null;
 
   const grandTotal = design.varieties.reduce(
     (a, v) => a + design.sizes.reduce((b, s) => b + (Number(v.sizes[s]) || 0), 0), 0,
@@ -286,10 +272,10 @@ function DesignSection({
         </div>
       </div>
 
-      {/* Varieties grid */}
+      {/* Quantities */}
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label className="text-xs text-[#1a1916]/60">Quantities per variety</label>
+          <label className="text-xs text-[#1a1916]/60">Quantities</label>
           {grandTotal > 0 && (
             <span className="text-xs text-[#534AB7]">Total: {grandTotal} pcs</span>
           )}
@@ -298,7 +284,7 @@ function DesignSection({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-black/10">
-                <th className="text-left pr-2 py-1 text-[#1a1916]/40 font-normal">Variety</th>
+                {codes && <th className="text-left pr-2 py-1 text-[#1a1916]/40 font-normal">Code</th>}
                 {design.sizes.map(sz => (
                   <th key={sz} className="text-center px-1 py-1 text-[#1a1916]/55 font-normal w-14">{sz}</th>
                 ))}
@@ -308,9 +294,10 @@ function DesignSection({
             </thead>
             <tbody>
               {design.varieties.map((v, i) => (
-                <VarietyRow
+                <QtyRow
                   key={v.id}
                   variety={v}
+                  code={codes ? codes[i] : null}
                   sizes={design.sizes}
                   onChange={updated => updateVariety(i, updated)}
                   onRemove={() => removeVariety(i)}
@@ -320,10 +307,6 @@ function DesignSection({
             </tbody>
           </table>
         </div>
-        <button type="button" onClick={addVariety}
-          className="mt-2 text-xs text-[#534AB7] hover:text-[#1a1916] transition-colors">
-          + Add variety
-        </button>
       </div>
     </div>
   );
@@ -404,9 +387,8 @@ export default function OrderModal({ order, clients, dnames, dcodes, knownTags, 
       if (parsed.designs.length) setDesigns(parsedDesignsToModal(parsed.designs));
 
       const dCount = parsed.designs.length;
-      const vCount = parsed.designs.reduce((a, d) => a + d.varieties.length, 0);
       setImportStatus(dCount
-        ? `✅ Parsed — ${dCount} design${dCount === 1 ? '' : 's'}, ${vCount} variet${vCount === 1 ? 'y' : 'ies'} loaded.`
+        ? `✅ Parsed — ${dCount} design code${dCount === 1 ? '' : 's'} loaded.`
         : '⚠️ File read, but no design rows were found.');
     } catch {
       setImportStatus('⚠️ Could not read that file — check it matches the template format.');
@@ -424,15 +406,13 @@ export default function OrderModal({ order, clients, dnames, dcodes, knownTags, 
     // Mirrors Phase 1's createOrder(): every design needs at least one non-zero quantity.
     const hasQty = (d: ModalDesign) => d.varieties.some(v => d.sizes.some(sz => (Number(v.sizes[sz]) || 0) > 0));
     const originals = new Map((order?.designs ?? []).map(d => [d.id, d]));
-    if (designs.some(d => !originals.has(d.id) && !hasQty(d))) { setError('Each design needs at least one variety with a non-zero quantity.'); return; }
+    if (designs.some(d => !originals.has(d.id) && !hasQty(d))) { setError('Each design needs a non-zero quantity.'); return; }
 
     // Existing designs are merged, never rebuilt (lib/orderEdit.ts).
-    const merged = designs.map(md => {
+    const embeddedDesigns = designs.map(md => {
       const orig = originals.get(md.id);
       return orig ? mergeEditedDesign(orig, md) : buildEmbeddedDesign(md);
     });
-    if (merged.some(d => !d)) { setError('A design that is already in a vendor order cannot be split into varieties.'); return; }
-    const embeddedDesigns = merged as EmbeddedDesign[];
 
     const saved: Order = {
       ...(order ?? {

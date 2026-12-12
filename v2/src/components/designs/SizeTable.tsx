@@ -1,3 +1,4 @@
+import { lineCode } from '../../lib/lineCode';
 import type { EmbeddedDesign, DesignVariety } from '../../types';
 import { aggreagatedSizes, varietyTotalQty } from '../../lib/designUtils';
 
@@ -19,7 +20,7 @@ export default function SizeTable({ design }: Props) {
       <table className="text-xs w-full">
         <thead>
           <tr>
-            {hasVarieties && <th className="text-left pr-3 py-1 text-[#1a1916]/55 font-normal">Variety</th>}
+            {hasVarieties && <th className="text-left pr-3 py-1 text-[#1a1916]/55 font-normal">Code</th>}
             {sizeKeys.map(sz => (
               <th key={sz} className="text-center px-2 py-1 text-[#1a1916]/55 font-normal">{sz}</th>
             ))}
@@ -30,7 +31,7 @@ export default function SizeTable({ design }: Props) {
           {hasVarieties ? (
             design.varieties!.map((v: DesignVariety) => (
               <tr key={v.id} className="border-t border-black/[0.07]">
-                <td className="pr-3 py-1 text-[#1a1916]/70 truncate max-w-[100px]">{v.name}</td>
+                <td className="pr-3 py-1 text-[#1a1916]/70 truncate max-w-[100px]">{lineCode(design, v)}</td>
                 {sizeKeys.map(sz => (
                   <td key={sz} className="text-center px-2 py-1 text-[#1a1916]/85">
                     {Number(v.sizes?.[sz]) || 0}

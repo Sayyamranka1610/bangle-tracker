@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { AppData, Order, VendorOrder, VendorPipelineFields, FollowUpEntry, FollowUpLogEntry } from '../types';
 import { coStage, isFlatDesign, orderStatus } from './coStageUtils';
 import { vendorAlert } from './vendorUtils';
@@ -180,8 +181,8 @@ export function computeFollowUps(data: AppData, now: number = Date.now()): Compu
 
       rows.forEach(({ holder, vri }) => {
         const rowLabel = `${order.orderId || 'ORD'} · ${order.client || '(no client)'}`;
-        const varietyName = vri >= 0 ? (d.varieties?.[vri]?.name ?? '') : '';
-        const designLabel = `"${d.name || 'design'}"${vri >= 0 && varietyName ? ` / ${varietyName}` : ''}`;
+        const code = vri >= 0 ? lineCode(d, d.varieties?.[vri]) : (d.code ?? '');
+        const designLabel = `"${d.name || 'design'}"${code ? ` / ${code}` : ''}`;
         const keyPlating = `co_row:${order.id}:${d.id}:${vri >= 0 ? vri : 'flat'}:co_plating`;
         const keyPacking = `co_row:${order.id}:${d.id}:${vri >= 0 ? vri : 'flat'}:co_packing`;
         const keyUnimported = `co_row:${order.id}:${d.id}:${vri >= 0 ? vri : 'flat'}:co_karigar_unimported`;

@@ -131,7 +131,7 @@ function AllStagesView({ orders }: { orders: Order[] }) {
                   <div key={i} className="flex items-center gap-2 px-3 py-1.5">
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-[#534AB7] truncate">
-                        {r.code || '—'} <span className="font-normal text-[#1a1916]/60">{r.name}{r.varName ? ` · ${r.varName}` : ''}</span>
+                        {r.code || '—'} <span className="font-normal text-[#1a1916]/60">{r.name}</span>
                       </p>
                       <p className="text-[10px] text-[#1a1916]/40">{r.orderId} · {r.client}</p>
                     </div>
@@ -379,7 +379,7 @@ function DesignCodeLookup({ orders }: { orders: Order[] }) {
             <div key={i} className="flex items-center gap-2 py-2">
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-[#534AB7] truncate">
-                  {h.code || '—'} <span className="font-normal text-[#1a1916]/70">{h.name}{h.varName ? ` · ${h.varName}` : ''}</span>
+                  {h.code || '—'} <span className="font-normal text-[#1a1916]/70">{h.name}</span>
                 </p>
                 <p className="text-[10px] text-[#1a1916]/40">{h.orderId} · {h.client}</p>
               </div>
@@ -544,7 +544,7 @@ export default function Analytics() {
       <TurnaroundSection orders={orders} />
 
       {/* Production Pipeline — real pipe/karigar/plating/packing/dispatched tracker */}
-      <Card title="Production Pipeline" subtitle="Where every design/variety row actually is right now, across all orders">
+      <Card title="Production Pipeline" subtitle="Where every design code actually is right now, across all orders">
         <ProductionPipeline orders={orders} />
       </Card>
 

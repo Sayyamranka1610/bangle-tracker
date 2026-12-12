@@ -1,3 +1,4 @@
+import { lineCode } from '../../lib/lineCode';
 import { useState } from 'react';
 import type { AppData, Order, VendorDesign, VendorOrder, DesignImage } from '../../types';
 import PhotoStrip from '../PhotoStrip';
@@ -6,8 +7,8 @@ import { qtyTab } from '../../lib/qtyTab';
 import { voQty } from '../../lib/vendorWhoUtils';
 import { isFlatVendorRow } from '../../lib/vendorUtils';
 import {
-  sizeColumns, isPooledRow, setCode, setFlatSize, setVarietySize, setVarietyName, setRowField,
-  addImage, removeImage, addDesign, addVariety, removeVariety, addSizeColumn, removeDesign, toggleRowReceived,
+  sizeColumns, isPooledRow, setCode, setFlatSize, setVarietySize, setRowField,
+  addImage, removeImage, addDesign, removeVariety, addSizeColumn, removeDesign, toggleRowReceived,
 } from '../../lib/vendorDesignEdit';
 
 // Phase 1's editable "Designs & Varieties" table for a vendor order.
@@ -71,7 +72,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
   return (
     <div className="mb-3">
       <div className="flex items-center gap-2 flex-wrap mb-2">
-        <span className="text-xs font-semibold text-[#1a1916]/70">Designs &amp; Varieties ({designs.length})</span>
+        <span className="text-xs font-semibold text-[#1a1916]/70">Designs ({designs.length})</span>
         <span className="flex-1" />
         {canEdit && (
           <button onClick={() => onEdit(addDesign(order), `Added a design to ${order.orderId}`, true)}
@@ -137,14 +138,13 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                       <td className="text-center">{recvCell(received, () => tickReceived(d, null))}</td>
                       {canEdit && (
                         <td className="px-1 py-1 whitespace-nowrap">
-                          {!pooled && <button onClick={() => onEdit(addVariety(order, d.id), `Added a variety in ${order.orderId}`, true)} className="text-[10px] px-1.5 py-0.5 border border-black/15 rounded mr-1">+ Var</button>}
                           <button onClick={() => confirmRemove(d)} className="text-[10px] text-red-700">Remove</button>
                         </td>
                       )}
                     </tr>
                   );
                 }
-                // Design with real varieties: a header row + one row per variety
+                // An older order with several lines: a total row, then one row per line
                 return [
                   <tr key={d.id} className={rowClass(false, d.onHold)}>
                     {codeCell}
@@ -158,7 +158,6 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                     <td /><td /><td />
                     {canEdit && (
                       <td className="px-1 py-1 whitespace-nowrap">
-                        <button onClick={() => onEdit(addVariety(order, d.id), `Added a variety in ${order.orderId}`, true)} className="text-[10px] px-1.5 py-0.5 border border-black/15 rounded mr-1">+ Var</button>
                         <button onClick={() => confirmRemove(d)} className="text-[10px] text-red-700">Remove</button>
                       </td>
                     )}
@@ -167,12 +166,10 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                     <tr key={v.id} className={rowClass(v.received, v.onHold)}>
                       <td className="pl-5 pr-2 py-1">
                         <span className="text-[#AFA9EC] mr-1">└</span>
-                        {canEdit
-                          ? <input value={v.name} placeholder="Variety" onChange={e => onEdit(setVarietyName(order, d.id, v.id, e.target.value), `Renamed a variety in ${order.orderId}`, false)} className={`w-20 ${inp}`} />
-                          : <span>{v.name || 'Variety'}</span>}
+                        <span className="font-mono font-semibold text-[#3C3489]">{lineCode(d, v)}</span>
                       </td>
                       <td className="px-2 py-1">
-                        <PhotoStrip images={v.images ?? []} label={v.name} canEdit={canEdit}
+                        <PhotoStrip images={v.images ?? []} label={lineCode(d, v)} canEdit={canEdit}
                           onAdd={() => setPicker({ designId: d.id, varietyId: v.id, code: d.code ?? '' })}
                           onRemove={i => onEdit(removeImage(order, d.id, v.id, i), `Removed a photo in ${order.orderId}`, true)} />
                       </td>
@@ -185,7 +182,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                       <td className="px-1 py-1">{unitCell(v.unit, d.id, v.id)}</td>
                       <td className="px-1 py-1">{rateCell(v.rate, d.id, v.id)}</td>
                       <td className="text-center">{recvCell(!!v.received, () => tickReceived(d, v.id))}</td>
-                      {canEdit && <td className="px-1"><button onClick={() => { if (confirm('Remove this variety?')) onEdit(removeVariety(order, d.id, v.id), `Removed a variety in ${order.orderId}`, true); }} className="text-red-700 text-[11px]" title="Remove variety">✕</button></td>}
+                      {canEdit && <td className="px-1"><button onClick={() => { if (confirm(`Remove line ${lineCode(d, v)} and its quantities?`)) onEdit(removeVariety(order, d.id, v.id), `Removed ${lineCode(d, v)} from ${order.orderId}`, true); }} className="text-red-700 text-[11px]" title="Remove line">✕</button></td>}
                     </tr>
                   )),
                 ];

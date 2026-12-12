@@ -131,7 +131,8 @@ export default function OrderCard({
       sizes: Object.fromEntries(szKeys.map(s => [s, 0])),
       sizesLocked: false,
       images: [],
-      varieties: [{ id: uid(), name: 'Variety 1', sizes: Object.fromEntries(szKeys.map(s => [s, 0])), images: [], unit: 'pcs' }],
+      varieties: [],
+      unit: 'pcs',
       stages: makeStageFresh(),
     };
     onUpdate({ ...order, designs: [...order.designs, newDesign] });
@@ -161,7 +162,7 @@ export default function OrderCard({
 
   const TABS: { id: Tab; label: string }[] = [
     { id: 'details', label: 'Order Details' },
-    { id: 'designs', label: `Designs & Varieties (${order.designs.length})` },
+    { id: 'designs', label: `Designs (${order.designs.length})` },
     { id: 'vendor',  label: 'Vendor Summary' },
   ];
 

@@ -96,10 +96,10 @@ function ItemCard({ item }: { item: DashItem }) {
       )}
       <div className="p-2">
         <div className="text-xs font-semibold text-[#1a1916] truncate" title={item.name}>
-          {item.code || '(no code)'}
+          {item.code ? item.line : '(no code)'}
         </div>
         <div className="text-[10px] text-[#1a1916]/55 truncate" title={`${item.name} — ${item.family}`}>
-          {item.varName ? `${item.varName} · ` : ''}{item.finish !== '—' ? item.finish : item.family}
+          {item.finish !== '—' ? item.finish : item.family}
         </div>
         <div className="text-[10px] text-[#534AB7] mt-0.5">
           {ordered} pcs · {sortedSizes(item.sizes).length} size{sortedSizes(item.sizes).length !== 1 ? 's' : ''}

@@ -1,3 +1,4 @@
+import { lineCodes } from '../../lib/lineCode';
 import { useState } from 'react';
 import type { AppData, Order, VendorOrder, VendorStatus } from '../../types';
 import ReceiveModal from './ReceiveModal';
@@ -112,7 +113,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
         )}
         {rows.total > 0 && (
           <span className={rows.received === rows.total ? 'text-green-700 font-semibold' : ''}
-            title="Rows (designs / varieties) already received from the vendor">
+            title="Design codes already received from the vendor">
             📥 {rows.received}/{rows.total} received
           </span>
         )}
@@ -141,7 +142,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
                 {rowPhotos.length > 0 && (
                   <PhotoStrip images={rowPhotos} label={d.code || d.name} canEdit={false} onAdd={() => {}} onRemove={() => {}} />
                 )}
-                <span className="text-[#1a1916]/80 font-medium truncate flex-1 min-w-0">{d.code || d.name || '—'}</span>
+                <span className="text-[#1a1916]/80 font-medium truncate flex-1 min-w-0">{(d.varieties?.length ?? 0) > 1 ? lineCodes(d).join(', ') : (d.code || d.name || '—')}</span>
                 <span className="text-[#1a1916]/55 flex-shrink-0">{voQty(d.sizes)} {d.unit || 'pcs'}</span>
                 {d.onHold && (
                   <button onClick={() => onHoldToggle(order, d.id)}

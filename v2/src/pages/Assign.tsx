@@ -133,7 +133,7 @@ export default function Assign() {
     <div className="p-6 max-w-7xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-[#1a1916]">Assign</h1>
-        <p className="text-sm text-[#1a1916]/55 mt-0.5">Queue design/variety rows from customer orders, then create or add to a Vendor Order.</p>
+        <p className="text-sm text-[#1a1916]/55 mt-0.5">Queue design codes from customer orders, then create or add to a Vendor Order.</p>
         {!canEdit && <p className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg mt-2 inline-block">Read-only — you can browse and queue, but submitting requires edit access</p>}
       </div>
 
@@ -180,7 +180,7 @@ export default function Assign() {
                           )}
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-semibold text-[#534AB7] truncate">
-                              {row.code || '—'} <span className="font-normal text-[#1a1916]/60">{row.name}{row.varName ? ` · ${row.varName}` : ''}</span>
+                              {row.line} <span className="font-normal text-[#1a1916]/60">{row.name}</span>
                             </p>
                             <p className="text-[10px] text-[#1a1916]/40">{row.qty} pcs</p>
                           </div>
@@ -246,7 +246,7 @@ export default function Assign() {
               ) : queue.map((item, i) => (
                 <div key={i} className="flex items-center gap-2 px-3 py-1.5 border-b border-black/[0.07] last:border-0">
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-[#534AB7] truncate">{item.code || '—'} <span className="font-normal text-[#1a1916]/60">{item.name}{item.varName ? ` · ${item.varName}` : ''}</span></p>
+                    <p className="text-xs font-semibold text-[#534AB7] truncate">{item.line} <span className="font-normal text-[#1a1916]/60">{item.name}</span></p>
                     <p className="text-[10px] text-[#1a1916]/40">{item.orderId} · {item.client}</p>
                   </div>
                   <button onClick={() => setQueue(prev => prev.filter((_, j) => j !== i))} className="text-[#1a1916]/30 hover:text-red-700 text-xs flex-shrink-0">✕</button>

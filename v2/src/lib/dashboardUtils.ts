@@ -123,6 +123,7 @@ export function buildDashboard(data: AppData, filters: DashFilters = {}): DashCl
         (o.orderId || '').toLowerCase().includes(q) ||
         dash.items.some(i =>
           i.code.toLowerCase().includes(q) ||
+          i.line.toLowerCase().includes(q) ||
           i.name.toLowerCase().includes(q) ||
           i.family.toLowerCase().includes(q));
       if (!hit) return;

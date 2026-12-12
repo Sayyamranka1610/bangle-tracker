@@ -1,3 +1,4 @@
+import { lineCode } from './lineCode';
 import type { AppData, Order, EmbeddedDesign, DesignVariety } from '../types';
 import { isFlatDesign, hasOnlyDefault } from './coStageUtils';
 
@@ -94,7 +95,8 @@ export interface CatalogRow {
   isFlat: boolean;
   code: string;
   name: string;
-  varName: string | null;
+  /** The design code this line is known by (lib/lineCode.ts). */
+  line: string;
   family: string;
   finish: string;
   sizes: Record<string, number>;
@@ -131,17 +133,17 @@ export function catalogRowsOfOrder(data: AppData, order: Order): CatalogRow[] {
     if (isFlatDesign(order, d)) {
       const sizes = hasOnlyDefault(d) ? (d.varieties?.[0]?.sizes ?? {}) : (d.sizes ?? {});
       out.push({
-        ...base, varietyId: null, isFlat: true, varName: null,
+        ...base, varietyId: null, isFlat: true, line: lineCode(d),
         sizes: { ...sizes }, qty: sumSizes(sizes),
         images: d.images ?? [], note: d.note,
         rawUnit: d.unit || '',
         rate: (d.rate != null && Number(d.rate) > 0) ? Number(d.rate) : undefined,
       });
     } else {
-      (d.varieties ?? []).forEach((v: DesignVariety, vi) => {
+      (d.varieties ?? []).forEach((v: DesignVariety) => {
         out.push({
           ...base, varietyId: v.id, isFlat: false,
-          varName: v.name || `Variety ${vi + 1}`,
+          line: lineCode(d, v),
           sizes: { ...(v.sizes ?? {}) }, qty: sumSizes(v.sizes),
           images: v.images?.length ? v.images : (d.images ?? []),
           unit: v.unit || base.unit,
