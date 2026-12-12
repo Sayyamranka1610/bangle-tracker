@@ -1,3 +1,5 @@
+import { setReceivedOnOrders, siblingQuestion, siblingsNotReceived, syncVendorReceived, type Stage } from '../lib/receivedSync';
+import UnitFixModal from '../components/orders/UnitFixModal';
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
@@ -28,6 +30,8 @@ export default function Orders() {
   const [modalOrder, setModalOrder]   = useState<Order | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
   const [saving, setSaving]           = useState(false);
+  // Bulk unit fixer: an order id, null for all orders, undefined = closed.
+  const [unitFix, setUnitFix] = useState<string | null | undefined>(undefined);
 
   // ── Jump-to-order from Analytics turnaround drilldown (?focus=<orderId>) ─────
   // Mirrors Phase 1's goToOrderFromAnalytics: switch to the right view/client,
@@ -178,6 +182,25 @@ export default function Orders() {
     } finally {
       setSaving(false);
     }
+  }
+
+  // "Received" tick on a customer row (current app: toggleCOStageRcvd).
+  async function handleTick(order: Order, designId: string, varietyId: string | null, stage: Stage) {
+    const ref = { orderDbId: order.id, designId, varietyId };
+    const design = order.designs.find(d => d.id === designId);
+    const holder = varietyId ? design?.varieties?.find(v => v.id === varietyId) : design;
+    if (!holder) return;
+    const on = !holder[`${stage}Received` as const];
+    const refs = [ref];
+    if (on) {
+      const others = siblingsNotReceived(data, ref, stage);
+      if (others.length && confirm(siblingQuestion(others))) refs.push(...others.map(o => o.ref));
+    }
+    const orders = setReceivedOnOrders(allOrders, refs, stage, on);
+    const patch: Partial<AppData> = { orders, vendorOrders: syncVendorReceived({ ...data, orders }, ref, stage) };
+    if (session?.username) patch.auditLog = buildAuditLog('Received', `${order.orderId}: ${stage} marked ${on ? 'received' : 'pending'}`, session.username, data.auditLog ?? []);
+    showToast(on ? '✅ Marked received' : '↩️ Marked pending', 'success');
+    await saveAppData(patch);
   }
 
   async function handleDelete() {
@@ -359,6 +382,8 @@ export default function Orders() {
                     archivedView={viewMode === 'archived'}
                     autoExpand={order.id === focusOrderId}
                     onUpdate={handleUpdate}
+                    onTick={handleTick}
+                    onFixUnits={o => setUnitFix(o.id)}
                     onEdit={o => setModalOrder(o)}
                     onDelete={o => setDeleteTarget(o)}
                     onArchive={handleArchive}
@@ -372,6 +397,13 @@ export default function Orders() {
         </div>
       )}
 
+      {unitFix !== undefined && (
+        <UnitFixModal data={data} orderId={unitFix} onClose={() => setUnitFix(undefined)}
+          onApply={(orders, detail) => saveAppData({
+            orders,
+            ...(session?.username && { auditLog: buildAuditLog('Set unit', detail, session.username, data.auditLog ?? []) }),
+          })} />
+      )}
       {modalOrder !== undefined && (
         <OrderModal
           order={modalOrder}

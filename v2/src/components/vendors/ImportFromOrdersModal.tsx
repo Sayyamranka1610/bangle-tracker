@@ -6,12 +6,15 @@ import { isDeviceOnly, photoSrc } from '../../lib/photoUtils';
 interface Props {
   data: AppData;
   vo: VendorOrder;
-  onImport: (patch: { vendorOrders: VendorOrder[]; orders: Order[] }, detail: string) => void;
+  onImport?: (patch: { vendorOrders: VendorOrder[]; orders: Order[] }, detail: string) => void;
+  /** New (unsaved) vendor order: just hand back the ticked rows. */
+  onPick?: (keys: Set<string>) => void;
+  initial?: Set<string>;
   onClose: () => void;
 }
 
-export default function ImportFromOrdersModal({ data, vo, onImport, onClose }: Props) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+export default function ImportFromOrdersModal({ data, vo, onImport, onPick, initial, onClose }: Props) {
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(initial));
   const rows = importRows(data, vo);
   const free = rows.filter(r => !r.lockedBy);
 
@@ -28,9 +31,10 @@ export default function ImportFromOrdersModal({ data, vo, onImport, onClose }: P
   });
 
   function confirmImport() {
+    if (onPick) { onPick(selected); onClose(); return; }
     const res = importIntoVendorOrder(data, vo.id, selected);
     if (!res) return;
-    onImport({ vendorOrders: res.vendorOrders, orders: res.orders },
+    onImport?.({ vendorOrders: res.vendorOrders, orders: res.orders },
       `Imported ${res.codes.length} design(s) from customer orders into ${vo.orderId}: ${res.codes.join(', ')}`);
     onClose();
   }

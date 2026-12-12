@@ -1,5 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import type { VendorOrder, VendorDesign, Priority, VendorStatus, VendorOrderType } from '../../types';
+import type { AppData, VendorOrder, VendorDesign, Priority, VendorStatus, VendorOrderType } from '../../types';
+import ImportFromOrdersModal from './ImportFromOrdersModal';
+import { importRows } from '../../lib/vendorImport';
 import { parseVendorFile } from '../../lib/orderImportUtils';
 import { downloadDropdownTemplate } from '../../lib/xlsxTemplate';
 import { uid } from '../../lib/orderUtils';
@@ -12,7 +14,8 @@ interface Props {
   dnames: string[];
   dcodes: string[];
   units: string[];
-  onSave: (order: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }) => void;
+  data: AppData;
+  onSave: (order: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }, importKeys?: Set<string>) => void;
   onClose: () => void;
 }
 
@@ -24,7 +27,7 @@ const priorities: { value: Priority; label: string }[] = [
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
-export default function VendorModal({ order, allOrders, vendors, dnames, dcodes, units, onSave, onClose }: Props) {
+export default function VendorModal({ order, allOrders, vendors, dnames, dcodes, units, data, onSave, onClose }: Props) {
   const isEdit = order !== null;
 
   const [vendor, setVendor]           = useState(order?.vendor ?? '');
@@ -37,6 +40,8 @@ export default function VendorModal({ order, allOrders, vendors, dnames, dcodes,
   const [acOpen, setAcOpen]           = useState(false);
   const [imported, setImported]       = useState<VendorDesign[]>([]);
   const [importStatus, setImportStatus] = useState('');
+  const [keys, setKeys] = useState<Set<string>>(new Set());
+  const [picking, setPicking] = useState(false);
 
   // Names are matched ignoring capitals, as in the current app.
   const known = (list: string[], name: string) => list.find(x => x.toLowerCase() === name.toLowerCase());
@@ -65,6 +70,10 @@ export default function VendorModal({ order, allOrders, vendors, dnames, dcodes,
       setImportStatus('⚠️ Could not read that file.');
     }
   }
+
+  // The order being typed, so customer rows can be chosen before it exists.
+  const draft: VendorOrder = { id: 'vo_draft', orderId: 'the new order', vendor: vendor.trim(), type, startDate, priority, status, designs: [] };
+  const picked = isEdit ? 0 : importRows(data, draft).filter(r => !r.lockedBy && keys.has(r.key)).length;
 
   const filteredVendors = vendors.filter(
     v => v.toLowerCase().includes(vendor.toLowerCase()) && v !== vendor,
@@ -100,7 +109,7 @@ export default function VendorModal({ order, allOrders, vendors, dnames, dcodes,
     };
     if (imported.length && (newNames.vendors.length || newNames.dnames.length)
       && !confirm(`New names not in your lists yet:\n\n${[...newNames.vendors.map(n => `Vendor: ${n}`), ...newNames.dnames.map(n => `Design: ${n}`)].join('\n')}\n\nAdd them and create the order?`)) return;
-    onSave(saved, imported.length ? newNames : undefined);
+    onSave(saved, imported.length ? newNames : undefined, picked ? keys : undefined);
   }
 
   return (
@@ -151,6 +160,14 @@ export default function VendorModal({ order, allOrders, vendors, dnames, dcodes,
               </ul>
             )}
           </div>
+
+          {!isEdit && (
+            <button type="button" disabled={!vendor.trim()} onClick={() => setPicking(true)}
+              title={vendor.trim() ? '' : 'Enter the vendor name first'}
+              className="w-full rounded-lg border border-dashed border-[#AFA9EC] bg-[#F0EFFF] py-2 text-xs font-semibold text-[#534AB7] disabled:opacity-50">
+              📥 Import rows from Customer Orders{picked ? ` — ${picked} selected` : ''}
+            </button>
+          )}
 
           {/* Order type */}
           <div>
@@ -242,6 +259,7 @@ export default function VendorModal({ order, allOrders, vendors, dnames, dcodes,
           </div>
         </form>
       </div>
+      {picking && <ImportFromOrdersModal data={data} vo={draft} initial={keys} onPick={setKeys} onClose={() => setPicking(false)} />}
     </div>
   );
 }

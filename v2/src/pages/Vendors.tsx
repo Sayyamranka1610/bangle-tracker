@@ -1,3 +1,4 @@
+import { importIntoVendorOrder } from '../lib/vendorImport';
 import { addMasterEntry } from '../lib/mastersUtils';
 import { uid } from '../lib/orderUtils';
 import { duplicateVendorOrder } from '../lib/vendorUtils';
@@ -115,7 +116,7 @@ export default function Vendors() {
     }
   }
 
-  async function handleSave(saved: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }) {
+  async function handleSave(saved: VendorOrder, newNames?: { vendors: string[]; dnames: string[] }, importKeys?: Set<string>) {
     const exists = vendorOrders.some(o => o.id === saved.id);
     const next = exists
       ? vendorOrders.map(o => o.id === saved.id ? saved : o)
@@ -128,7 +129,11 @@ export default function Vendors() {
       newNames.dnames.forEach(n => { merged = { ...merged, ...addMasterEntry(merged, 'dnames', n) }; });
       await saveAppData({ vocabulary: merged.vocabulary, vocabularyManual: merged.vocabularyManual });
     }
-    await persist(next, exists ? 'Edit vendor order' : 'Create vendor order', `${saved.orderId} — ${saved.vendor}`);
+    // Rows ticked from customer orders are copied in and linked (the current app's import).
+    const imported = importKeys && !exists ? importIntoVendorOrder({ ...data, vendorOrders: next }, saved.id, importKeys) : null;
+    if (imported) await saveAppData({ orders: imported.orders });
+    await persist(imported?.vendorOrders ?? next, exists ? 'Edit vendor order' : 'Create vendor order',
+      `${saved.orderId} — ${saved.vendor}${imported ? ` (${imported.codes.length} rows from customer orders)` : ''}`);
   }
 
   async function handleDuplicate(order: VendorOrder) {
@@ -467,6 +472,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
           order={modalOrder}
           allOrders={vendorOrders}
           vendors={knownVendors}
+          data={data}
           dnames={data.vocabulary?.dnames ?? []}
           dcodes={data.vocabulary?.dcodes ?? []}
           units={data.vocabulary?.units ?? ['pcs', 'pairs', 'jotta']}

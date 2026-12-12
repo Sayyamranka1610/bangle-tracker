@@ -302,6 +302,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [showToast, rememberRemoteCounts, confirmDestructiveSave, stillMine]);
 
+  // Closing the tab before the cloud save finishes would lose the change.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!pendingLocalRef.current) return;
+      e.preventDefault();
+      e.returnValue = 'Your changes are not saved to the cloud yet!';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+
   const saveAppData = useCallback(async (patch: Partial<AppData>, opts?: { immediate?: boolean }) => {
     if (!state.session) return;
     if (!state.hasLock) {

@@ -1,3 +1,4 @@
+import type { Stage } from '../../lib/receivedSync';
 import { useMemo, useState } from 'react';
 import type { AppData, Order, EmbeddedDesign, DesignVariety, DesignImage, VendorOrder, VendorPipelineFields } from '../../types';
 import { DEFAULT_SIZES } from '../../lib/designUtils';
@@ -5,7 +6,7 @@ import { qtyTab } from '../../lib/qtyTab';
 import { uid } from '../../lib/orderUtils';
 import { makeStageFresh } from '../../lib/designUtils';
 import { addSizeTo, deleteSizeFrom, groupByName, groupSizeKeys, sizeColumnTotal } from '../../lib/sizeColumns';
-import { dedupedVendorsOfType, setPipeVendor, setKarigarVendor, setPlatingVendor, toggleReceived, toggleVarietyDone, setHold, clearHold } from '../../lib/coStageUtils';
+import { dedupedVendorsOfType, setPipeVendor, setKarigarVendor, setPlatingVendor, toggleVarietyDone, setHold, clearHold } from '../../lib/coStageUtils';
 import { lineCode } from '../../lib/lineCode';
 import { isSingleRow, patchSingleRow, setSingleRowSize, singleRow, singleRowDone, singleRowSizes } from '../../lib/singleRow';
 import { toggleDesignComplete } from '../../lib/coStageUtils';
@@ -26,13 +27,15 @@ interface Props {
   onRemoveDesign: (designIndex: number) => void;
   /** Replace all designs at once (rename a group, add a code, add/remove a size). */
   onDesigns: (designs: EmbeddedDesign[]) => void;
+  /** A pipe / karigar / plating "received" tick: also updates the vendor order. */
+  onTick: (designId: string, varietyId: string | null, stage: Stage) => void;
 }
 
 // Compact Pipe/Karigar/Plating assignment cell — mirrors Phase 1's _coVendorCells
 // (dropdown of vendors of that type + a "received" toggle), simplified to plain
 // React controls rather than the exact spreadsheet-cell markup.
 function VendorCell({
-  label, vendorField, receivedField, vendors, holder, onChange, canEdit, suggestion,
+  label, vendorField, receivedField, vendors, holder, onChange, canEdit, suggestion, onTick,
 }: {
   label: string;
   vendorField: 'pipeVendor' | 'assignedVendor' | 'platingVendor';
@@ -45,6 +48,7 @@ function VendorCell({
    *  Only ever passed for the Karigar cell; never auto-assigns, just offers
    *  a click-to-fill chip when the box is still empty. */
   suggestion?: KarigarSuggestion | null;
+  onTick: (stage: Stage) => void;
 }) {
   const selected = holder[vendorField] || '';
   const received = !!holder[receivedField];
@@ -67,7 +71,7 @@ function VendorCell({
           {vendors.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
         <button type="button" disabled={!canEdit}
-          onClick={() => onChange(toggleReceived(holder, stage))}
+          onClick={() => onTick(stage)}
           title={received ? `Unmark ${label.toLowerCase()} received` : `Mark ${label.toLowerCase()} received`}
           className={`w-5 h-5 shrink-0 rounded text-[10px] font-bold flex items-center justify-center transition-colors ${
             received ? 'bg-green-500/20 text-green-700 border border-green-500/40' : 'bg-white text-[#1a1916]/30 border border-black/10'
@@ -85,7 +89,7 @@ function VendorCell({
   );
 }
 
-export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units, vendorOrders, onDesignChange, onAddDesign, onRemoveDesign, onDesigns }: Props) {
+export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units, vendorOrders, onDesignChange, onAddDesign, onRemoveDesign, onDesigns, onTick }: Props) {
   const pipeVendors = dedupedVendorsOfType(vendorOrders, 'pipe');
   const karigarVendors = dedupedVendorsOfType(vendorOrders, 'karigar');
   const platingVendors = dedupedVendorsOfType(vendorOrders, 'plating');
@@ -326,18 +330,18 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                           )}
                         </td>
                         <td className="px-1 py-1.5">
-                          <VendorCell label="Pipe" vendorField="pipeVendor" receivedField="pipeReceived"
+                          <VendorCell onTick={s => onTick(design.id, isFlatRow ? null : v.id, s)} label="Pipe" vendorField="pipeVendor" receivedField="pipeReceived"
                             vendors={pipeVendors} holder={v} canEdit={canEdit}
                             onChange={patch => updateVarietyFields(di, vi, patch)} />
                         </td>
                         <td className="px-1 py-1.5">
-                          <VendorCell label="Karigar" vendorField="assignedVendor" receivedField="karigarReceived"
+                          <VendorCell onTick={s => onTick(design.id, isFlatRow ? null : v.id, s)} label="Karigar" vendorField="assignedVendor" receivedField="karigarReceived"
                             vendors={karigarVendors} holder={v} canEdit={canEdit}
                             suggestion={suggestionFor(khist, code)}
                             onChange={patch => updateVarietyFields(di, vi, patch)} />
                         </td>
                         <td className="px-1 py-1.5">
-                          <VendorCell label="Plating" vendorField="platingVendor" receivedField="platingReceived"
+                          <VendorCell onTick={s => onTick(design.id, isFlatRow ? null : v.id, s)} label="Plating" vendorField="platingVendor" receivedField="platingReceived"
                             vendors={platingVendors} holder={v} canEdit={canEdit}
                             onChange={patch => updateVarietyFields(di, vi, patch)} />
                         </td>

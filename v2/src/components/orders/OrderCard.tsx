@@ -1,3 +1,4 @@
+import type { Stage } from '../../lib/receivedSync';
 import { useState } from 'react';
 import type { AppData, Order, EmbeddedDesign, VendorOrder } from '../../types';
 import { orderStatus, orderPct, orderTotalQty, PRIORITY_LABELS, BANGLE_TYPE_LABELS, uid, isOrderOverdue } from '../../lib/orderUtils';
@@ -27,13 +28,15 @@ interface Props {
   onArchive: (order: Order) => void;
   onRestore: (order: Order) => void;
   onDuplicate: (order: Order) => void;
+  onTick: (order: Order, designId: string, varietyId: string | null, stage: Stage) => void;
+  onFixUnits: (order: Order) => void;
 }
 
 // Small colored pill showing the order's value once every priced row has a
 // unit and rate — or, before that, exactly what's still missing. Ports Phase
 // 1's btOrderValueHTML() exactly (three states: red "unit missing", amber
 // "rates pending", green total).
-function OrderValueChip({ data, order }: { data: AppData; order: Order }) {
+function OrderValueChip({ data, order, onFix }: { data: AppData; order: Order; onFix?: () => void }) {
   const v = computeOrderValue(data, order);
   if (v.state === 'empty') return null;
   if (v.state === 'ok') {
@@ -51,7 +54,9 @@ function OrderValueChip({ data, order }: { data: AppData; order: Order }) {
     );
   }
   return (
-    <span title="Rate is per unit, so every row needs a unit before the order can be valued" className="text-xs px-2 py-0.5 rounded-full font-bold bg-red-500/15 text-red-700">
+    <span title="Rate is per unit — click to set the missing units" role={onFix ? 'button' : undefined}
+      onClick={onFix ? e => { e.stopPropagation(); onFix(); } : undefined}
+      className={`text-xs px-2 py-0.5 rounded-full font-bold bg-red-500/15 text-red-700 ${onFix ? 'underline cursor-pointer' : ''}`}>
       Unit missing on {v.noUnit} row{v.noUnit !== 1 ? 's' : ''}
     </span>
   );
@@ -97,7 +102,7 @@ function InlineField({ field, value, type = 'text', options, canEdit, editingFie
 }
 
 export default function OrderCard({
-  order, data, canEdit, dnames, dcodes, vendorOrders, archivedView, autoExpand, onUpdate, onEdit, onDelete, onArchive, onRestore, onDuplicate,
+  order, data, canEdit, dnames, dcodes, vendorOrders, archivedView, autoExpand, onUpdate, onEdit, onDelete, onArchive, onRestore, onDuplicate, onTick, onFixUnits,
 }: Props) {
   const [expanded, setExpanded] = useState(!!autoExpand);
   const [activeTab, setActiveTab] = useState<Tab>('designs');
@@ -203,7 +208,7 @@ export default function OrderCard({
             {(order.tags ?? []).map(t => (
               <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-[#534AB7]/30 text-[#3C3489]">{t}</span>
             ))}
-            <OrderValueChip data={data} order={order} />
+            <OrderValueChip data={data} order={order} onFix={canEdit ? () => onFixUnits(order) : undefined} />
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[#1a1916]/55 mt-0.5">
             <span>📅 {order.startDate}</span>
@@ -373,6 +378,7 @@ export default function OrderCard({
                 onAddDesign={handleAddDesign}
                 onRemoveDesign={handleRemoveDesign}
               onDesigns={designs => onUpdate({ ...order, designs })}
+                onTick={(designId, varietyId, stage) => onTick(order, designId, varietyId, stage)}
                 />
             )}
 
