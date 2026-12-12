@@ -192,8 +192,8 @@ Method: read Phase 1's real screen code (`bangle_v19.html`) page by page and com
 - S2. **[BUILT 2026-12-04, see #63 - owner-login test pending]** **No Backup/Restore to a file, no Version History screen, no weekly backup reminder (`57520d2`).** Also missing: Undo/Redo, Save-now button, Data Health, Image Backup CSV, Migrate Images button.
 
 **Severity B — missing screens/buttons the owner uses**
-- P1. Photos: Phase 1 shows a big (100px) labelled photo gallery per design in Customer-Order and Vendor-Order Designs tabs; Phase 2 only small thumbnails (magnifier now added, #60). Photos stored on another device (`__IDB__`, 32 in production) show a broken image instead of Phase 1's "on another device" tile.
-- P2. Photo coverage ("what still needs shooting") and the Photo Manager bulk "Upload & Assign to Orders" (Library) are absent.
+- P1. Photos: Phase 1 shows a big (100px) labelled photo gallery per design in Customer-Order and Vendor-Order Designs tabs; Phase 2 only small thumbnails (magnifier now added, #60). Photos stored on another device (`__IDB__`, 32 in production) show a broken image instead of Phase 1's "on another device" tile. **DONE 2026-12-12** (`PhotoStrip` 100px labelled galleries, `DevicePhotoTile`). Still open: photos in the Phase 2 vendor print.
+- P2. Photo coverage ("what still needs shooting") and the Photo Manager bulk "Upload & Assign to Orders" (Library) are absent. **DONE 2026-12-12** (`lib/photoCoverage.ts`, `PhotoCoverageModal`, `lib/photoAssign.ts`, `UploadAssignModal`). Owner-login upload test pending.
 - O1. **[BUILT 2026-12-08, see #66 - paper test pending]** Per-order and per-client 📥 Export and 🖨️ Print buttons; global Export menu (CSV, Excel, client-wise, design-wise, with/without stages) and Print menu (all, by client, by design, with rate column option) — Phase 2 only has one "Export to Excel".
 - O2. **[BUILT 2026-12-08, see #66]** Order Details tab: attached file (44 orders have one) cannot be opened/downloaded.
 - O3. To verify: Phase 1 groups an order's designs under the design name with one combined table; check Phase 2 layout.
@@ -265,3 +265,9 @@ Library folder-upload fixes (06-22) ✅; print blank-page fixes (06-24/25/29) �
 - **Still missing, by importance:** (1) cloud backups hourly+daily (S1) and backup/restore/version history/reminder/undo/save-now/data-health (S2) + hardened guard; (2) `f6d8c56` Tab-flow + green stripe; (3) vendor-order design editing + type tabs (V2); (4) order-level export/print menus + attached-file download (O1/O2); (5) photo coverage / Upload & Assign / `__IDB__` placeholder (P1/P2); (6) small unlogged Phase 1 items listed "verify" above (pooled-sibling prompt #18, vendor Excel template, save-failure banner + tab-close guard, bulk unit fixer, statement top summary `717b8c3`, stock-aware shortfall `b4ffc93`, header stage pills); (7) global header Share/Install/filter bar (G1); (8) analytics extras (A1); (9) phone stat cards (M1).
 - **Process gap found:** only ~20 of ~72 commits since 2026-08-01 were ever logged in "Pending" by the Phase 1 session. The git-log map above replaces relying on that table; re-run `git log --since=<this date> -- bangle_v19.html` before cutover to catch anything new.
 - **Intentionally not ported:** Inventory/Stock (owner decision), design.stages[] checklist, 4-state order alert, Production Stages tab, Migrate Images / IndexedDB tools (device-local to Phase 1's origin), "Reset all".
+
+
+## Two faults found and fixed 2026-12-12 (both older than that day)
+
+- **Order design table showed flat designs wrongly.** Designs with no varieties showed all sizes as 0; single "Default" rows did not show karigar/pipe/plating/Done (stored on the design). Fixed: `lib/singleRow.ts` + `DesignsTab.tsx`.
+- **Edit order window rebuilt every design on save**, wiping photos, vendor marks, dispatch, unit, rate, notes. Fixed: `lib/orderEdit.ts` merges into the original. **The preview deployed before this fix still has the fault: do not use Edit order on it.**

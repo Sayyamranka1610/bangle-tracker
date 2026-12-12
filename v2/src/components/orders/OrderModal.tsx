@@ -3,6 +3,7 @@ import type { Order, EmbeddedDesign, DesignVariety, Priority, BangleType } from 
 import { uid } from '../../lib/orderUtils';
 import { DEFAULT_SIZES, makeStageFresh } from '../../lib/designUtils';
 import { parseOrderFile, fileToDataUrl, downloadOrderTemplate, type ParsedDesign } from '../../lib/orderImportUtils';
+import { designToEdit, mergeEditedDesign } from '../../lib/orderEdit';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -354,17 +355,7 @@ export default function OrderModal({ order, clients, dnames, dcodes, knownTags, 
   // or convert existing designs to modal state for edits
   const [designs, setDesigns]   = useState<ModalDesign[]>(() => {
     if (!isEdit || !order?.designs?.length) return [emptyDesign()];
-    return order.designs.map(d => ({
-      id: d.id,
-      name: d.name,
-      code: d.code ?? '',
-      sizes: d.sizes ? Object.keys(d.sizes) : [...DEFAULT_SIZES],
-      varieties: (d.varieties ?? []).map(v => ({
-        id: v.id,
-        name: v.name,
-        sizes: Object.fromEntries(Object.entries(v.sizes).map(([k, val]) => [k, Number(val)])),
-      })),
-    }));
+    return order.designs.map(designToEdit);
   });
 
   const filteredClients = clients.filter(c => c.toLowerCase().includes(client.toLowerCase()) && c !== client);
@@ -432,9 +423,16 @@ export default function OrderModal({ order, clients, dnames, dcodes, knownTags, 
     if (designs.some(d => !d.code.trim())) { setError('All designs need a design code.'); return; }
     // Mirrors Phase 1's createOrder(): every design needs at least one non-zero quantity.
     const hasQty = (d: ModalDesign) => d.varieties.some(v => d.sizes.some(sz => (Number(v.sizes[sz]) || 0) > 0));
-    if (designs.some(d => !hasQty(d))) { setError('Each design needs at least one variety with a non-zero quantity.'); return; }
+    const originals = new Map((order?.designs ?? []).map(d => [d.id, d]));
+    if (designs.some(d => !originals.has(d.id) && !hasQty(d))) { setError('Each design needs at least one variety with a non-zero quantity.'); return; }
 
-    const embeddedDesigns = designs.map(buildEmbeddedDesign);
+    // Existing designs are merged, never rebuilt (lib/orderEdit.ts).
+    const merged = designs.map(md => {
+      const orig = originals.get(md.id);
+      return orig ? mergeEditedDesign(orig, md) : buildEmbeddedDesign(md);
+    });
+    if (merged.some(d => !d)) { setError('A design that is already in a vendor order cannot be split into varieties.'); return; }
+    const embeddedDesigns = merged as EmbeddedDesign[];
 
     const saved: Order = {
       ...(order ?? {
