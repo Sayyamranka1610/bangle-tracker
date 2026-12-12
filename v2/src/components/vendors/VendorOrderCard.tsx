@@ -10,6 +10,8 @@ import FollowUpTrail from '../followups/FollowUpTrail';
 import { useLightbox } from '../lightboxContext';
 import { exportVendorCSV } from '../../lib/exportUtils';
 import VendorDesignsEditor from './VendorDesignsEditor';
+import SendVendorModal from './SendVendorModal';
+import { isAwaitingSend, sentWhen, type SentVia } from '../../lib/vendorSend';
 
 interface Props {
   order: VendorOrder;
@@ -23,6 +25,7 @@ interface Props {
   onWhoChange: (patch: { vendorOrders: VendorOrder[]; orders?: Order[] }, auditDetail: string) => void;
   onHoldToggle: (order: VendorOrder, designId: string) => void;
   onDesignsEdit: (next: VendorOrder, detail: string, immediate: boolean) => void;
+  onMarkSent: (order: VendorOrder, via: SentVia) => void;
 }
 
 const priorityColors: Record<string, string> = {
@@ -35,11 +38,12 @@ const priorityLabels: Record<string, string> = {
   normal: '', urgent: '⚡ Urgent', critical: '🔴 Critical',
 };
 
-export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit }: Props) {
+export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit, onMarkSent }: Props) {
   const lightbox = useLightbox();
   const [receiving, setReceiving] = useState(false);
   const [showDesigns, setShowDesigns] = useState(false);
   const [whoDesignId, setWhoDesignId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const pooledCount = receivableDesigns(order).length;
   const alert = vendorAlert(order);
   const pct   = STATUS_PCT[order.status];
@@ -62,7 +66,17 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
               </span>
             )}
           </div>
-          <h3 className="text-[#1a1916] font-semibold mt-0.5 truncate">🏭 {order.vendor}</h3>
+          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+            <h3 className="text-[#1a1916] font-semibold truncate">🏭 {order.vendor}</h3>
+            {order.sentAt ? (
+              <button onClick={() => setSending(true)}
+                title={`Vendor ko bheja: ${sentWhen(order.sentAt)}${order.sentBy ? ` · ${order.sentBy}` : ''} — dobara bhejne ke liye dabao`}
+                className="flex-shrink-0 text-[9px] font-extrabold px-2 py-0.5 rounded-lg bg-green-50 text-green-800 border border-green-300">✓ SENT</button>
+            ) : isAwaitingSend(order) && (
+              <button onClick={() => setSending(true)} title="Vendor ko abhi nahi bheja — bhejne ke liye dabao"
+                className="flex-shrink-0 text-[9px] font-extrabold px-2 py-0.5 rounded-lg bg-red-50 text-red-700 border border-red-300">⚠ NOT SENT</button>
+            )}
+          </div>
         </div>
 
         {canEdit && (
@@ -197,6 +211,14 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
           )}
         </div>
       )}
+
+      {(order.designs?.length ?? 0) > 0 && (
+        <button onClick={() => setSending(true)}
+          className="w-full mb-3 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs font-bold">
+          📲 Vendor ko bhejo (WhatsApp)
+        </button>
+      )}
+      {sending && <SendVendorModal order={order} canEdit={canEdit} onMarkSent={onMarkSent} onClose={() => setSending(false)} />}
 
       {/* Receiving — only for batches that were pooled from customer orders */}
       {pooledCount > 0 && (

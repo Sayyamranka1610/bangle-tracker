@@ -11,6 +11,7 @@ import StatCards from '../components/orders/StatCards';
 import ExportPrintMenus from '../components/orders/ExportPrintMenus';
 import OrderCard from '../components/orders/OrderCard';
 import OrderModal from '../components/orders/OrderModal';
+import { newestFirst } from '../lib/orderSort';
 
 export default function Orders() {
   const { state, showToast, saveAppData } = useApp();
@@ -113,7 +114,7 @@ export default function Orders() {
       title = effectiveClient ? `👤 ${effectiveClient}` : '';
       meta = `${cd.orders.length} order${cd.orders.length !== 1 ? 's' : ''} · ${cd.pending} pending · ${cd.done} completed`;
     }
-    return { visibleOrders: [...list].sort((a, b) => a.startDate < b.startDate ? -1 : 1), sectionTitle: title, sectionMeta: meta };
+    return { visibleOrders: [...list].sort(newestFirst), sectionTitle: title, sectionMeta: meta };
   }, [viewMode, allOrders, q, isGlobalSearch, statusFilter, clientMap, effectiveClient, search]);
 
   // ── Persist helpers ──────────────────────────────────────────────────────────

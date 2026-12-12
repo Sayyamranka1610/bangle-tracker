@@ -6,6 +6,8 @@ import { coOrderStageCounts, CO_STAGE_DEFS, orderPct } from '../lib/coStageUtils
 import { genVendorOrderId } from '../lib/vendorUtils';
 import { buildAuditLog } from '../lib/auditUtils';
 import { useLightbox } from '../components/lightboxContext';
+import { newestFirst } from '../lib/orderSort';
+import { markNewVendorOrder } from '../lib/vendorSend';
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
@@ -81,7 +83,7 @@ export default function Assign() {
     };
 
     const nextOrders = markImported(orders, queue, vo.id);
-    const patch: Partial<AppData> = { vendorOrders: [...vendorOrders, vo], orders: nextOrders };
+    const patch: Partial<AppData> = { vendorOrders: [...vendorOrders, markNewVendorOrder(vo)], orders: nextOrders };
     if (session?.username) {
       patch.auditLog = buildAuditLog('Assign VO', `Created ${vo.orderId} for ${vo.vendor} with ${designs.length} design(s)`, session.username, data.auditLog ?? []);
     }
@@ -138,7 +140,7 @@ export default function Assign() {
         <div className="flex-1 min-w-0 space-y-2">
           {orders.length === 0 ? (
             <p className="text-center py-16 text-[#1a1916]/40">No customer orders yet.</p>
-          ) : orders.map(order => {
+          ) : [...orders].sort(newestFirst).map(order => {
             const isOpen = openOrders.has(order.id);
             const stageCts = coOrderStageCounts(order);
             const pct = orderPct(order);
@@ -216,7 +218,7 @@ export default function Assign() {
               <div className="max-h-56 overflow-y-auto space-y-2">
                 {vendorOrders.length === 0 ? (
                   <p className="text-xs text-[#1a1916]/40 text-center py-4">No vendor orders created yet.</p>
-                ) : vendorOrders.map(vo => (
+                ) : [...vendorOrders].sort(newestFirst).map(vo => (
                   <div key={vo.id} className="border border-black/10 rounded-lg overflow-hidden">
                     <div className="px-3 py-1.5 bg-white flex items-center justify-between">
                       <div>

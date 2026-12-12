@@ -1,5 +1,6 @@
 import type { VendorOrder, VendorDesign, DesignVariety } from '../types';
 import { voQty } from './vendorWhoUtils';
+import { vendorPdfName } from './vendorSend';
 
 // ─── Vendor order print (scoped-down port of Phase 1's openVendorPrintWindow()) ─
 // Phase 1's print goes through a large shared subsystem (photo galleries in
@@ -124,7 +125,7 @@ export function printVendorOrder(vo: VendorOrder, opts: PrintVendorOrderOpts): v
 
   const notesLine = vo.notes ? `<div style="font-size:12px;color:#444;margin-bottom:8px"><strong>Notes:</strong> ${esc(vo.notes)}</div>` : '';
 
-  w.document.write(`<!DOCTYPE html><html><head><title>${esc(vo.orderId)} — ${esc(vo.vendor)}</title>
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(vendorPdfName(vo))}</title>
     <style>
       @page{margin:5mm;size:A4 portrait}
       body{font-family:system-ui;padding:4mm 6mm;margin:0;color:#1a1916;font-size:13px;line-height:1.4}

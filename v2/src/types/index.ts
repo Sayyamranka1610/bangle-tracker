@@ -296,6 +296,12 @@ export interface VendorOrder {
   archived?: boolean;
   archivedAt?: number;
   createdAt?: number;
+  // "Sent to vendor" tracking (lib/vendorSend.ts). madeAt is only set on orders
+  // created after the feature existed, so older ones are never flagged.
+  madeAt?: number;
+  sentAt?: number;
+  sentBy?: string;
+  sentVia?: 'whatsapp' | 'manual';
 }
 
 // ─── Top-level appData stored at /appData in Firebase ────────────────────────

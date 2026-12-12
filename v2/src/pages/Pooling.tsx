@@ -11,6 +11,7 @@ import { buildAuditLog } from '../lib/auditUtils';
 import { todayISO } from '../lib/orderUtils';
 import { karigarHistory, suggestionFor, type KarigarSuggestion } from '../lib/karigarHistoryUtils';
 import { useLightbox } from '../components/lightboxContext';
+import { markNewVendorOrder } from '../lib/vendorSend';
 
 const SIZE_ORDER = ['2/2', '2/4', '2/6', '2/8', '2/10', '2/12', '2/14', '2/16'];
 
@@ -466,7 +467,7 @@ export default function Pooling() {
 
     const nextOrders = markPooled(data.orders ?? [], touched, vo.id);
     const patch: Partial<AppData> = {
-      vendorOrders: [...(data.vendorOrders ?? []), vo],
+      vendorOrders: [...(data.vendorOrders ?? []), markNewVendorOrder(vo)],
       orders: nextOrders,
     };
     if (session?.username) {

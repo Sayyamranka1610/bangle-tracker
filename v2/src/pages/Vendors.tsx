@@ -8,6 +8,8 @@ import { buildAuditLog } from '../lib/auditUtils';
 import { exportVendorCSV } from '../lib/exportUtils';
 import VendorOrderCard from '../components/vendors/VendorOrderCard';
 import VendorModal from '../components/vendors/VendorModal';
+import { newestFirst } from '../lib/orderSort';
+import { markNewVendorOrder, type SentVia } from '../lib/vendorSend';
 
 type StatusChip = '' | 'pending' | 'done';
 type TypeTab = '' | 'pipe' | 'karigar' | 'plating';
@@ -74,7 +76,7 @@ export default function Vendors() {
         (o.designs ?? []).some(d => (d.code ?? '').toLowerCase().includes(q) || (d.name ?? '').toLowerCase().includes(q)),
       );
     }
-    return [...list].sort((a, b) => (a.startDate < b.startDate ? 1 : -1));
+    return [...list].sort(newestFirst);
   }, [vendorOrders, archMode, typeTab, statusChip, search]);
 
   // Group by vendor
@@ -112,7 +114,7 @@ export default function Vendors() {
     const exists = vendorOrders.some(o => o.id === saved.id);
     const next = exists
       ? vendorOrders.map(o => o.id === saved.id ? saved : o)
-      : [saved, ...vendorOrders];
+      : [markNewVendorOrder(saved), ...vendorOrders];
     setModalOrder(undefined);
     showToast(exists ? 'Vendor order updated' : 'Vendor order created', 'success');
     await persist(next, exists ? 'Edit vendor order' : 'Create vendor order', `${saved.orderId} — ${saved.vendor}`);
@@ -121,6 +123,14 @@ export default function Vendors() {
   async function handleStatusChange(order: VendorOrder, status: VendorStatus) {
     const next = vendorOrders.map(o => o.id === order.id ? { ...o, status } : o);
     await persist(next, 'Edit vendor order', `${order.orderId} status → ${status}`, false);
+  }
+
+  function handleMarkSent(order: VendorOrder, via: SentVia) {
+    if (!canEdit) return;
+    const next = vendorOrders.map(o => o.id === order.id
+      ? { ...o, sentAt: Date.now(), sentBy: session?.username ?? '', sentVia: via } : o);
+    showToast(`✅ ${order.orderId} vendor ko bheja — note ho gaya`, 'success');
+    persist(next, 'Vendor order sent', `${order.orderId} → ${order.vendor} (${via === 'whatsapp' ? 'WhatsApp' : 'manual mark'})`);
   }
 
   // A reason is required to put a row ON hold (never a blank click) but NOT
@@ -418,6 +428,7 @@ They'll be hidden from the active view but kept for analytics. You can restore a
                         onWhoChange={handleWhoChange}
                         onHoldToggle={handleHoldToggle}
                         onDesignsEdit={handleDesignsEdit}
+                        onMarkSent={handleMarkSent}
                       />
                     ))}
                   </div>
