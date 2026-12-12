@@ -251,6 +251,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
             {/* Design-level photos (flat/CNC rows use these; dye-gold rows use per-variety photos below) */}
             <div className="px-4 py-2 border-b border-black/[0.07]">
               <PhotoStrip
+                label={design.code || design.name}
                 images={design.images ?? []}
                 viewAll={[...(design.images ?? []), ...(design.varieties ?? []).flatMap(v => v.images ?? [])]}
                 canEdit={canEdit}
@@ -313,6 +314,7 @@ export default function DesignsTab({ order, data, canEdit, dnames, dcodes, units
                         </td>
                         <td className="px-2 py-1.5">
                           <PhotoStrip
+                            label={v.name}
                             images={v.images ?? []}
                             canEdit={canEdit}
                             onAdd={() => setPicker({ di, vi })}

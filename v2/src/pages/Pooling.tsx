@@ -12,6 +12,8 @@ import { todayISO } from '../lib/orderUtils';
 import { karigarHistory, suggestionFor, type KarigarSuggestion } from '../lib/karigarHistoryUtils';
 import { useLightbox } from '../components/lightboxContext';
 import { markNewVendorOrder } from '../lib/vendorSend';
+import DevicePhotoTile from '../components/DevicePhotoTile';
+import { isDeviceOnly } from '../lib/photoUtils';
 
 const SIZE_ORDER = ['2/2', '2/4', '2/6', '2/8', '2/10', '2/12', '2/14', '2/16'];
 
@@ -95,7 +97,7 @@ function PoolCard({
             title={group.blocked ? 'Resolve the mixed units below before this batch can be selected' : undefined}
             className="mt-1 w-4 h-4 accent-[#534AB7] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" />
         )}
-        {group.image
+        {isDeviceOnly(group.image) ? <DevicePhotoTile className="w-20 h-20" /> : group.image
           ? <img src={group.image} alt="" loading="lazy"
               onClick={e => { e.stopPropagation(); lightbox.open([group.image!]); }}
               title="Click to zoom"

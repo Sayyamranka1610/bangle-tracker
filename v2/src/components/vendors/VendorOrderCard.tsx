@@ -7,7 +7,7 @@ import { voQty } from '../../lib/vendorWhoUtils';
 import { printVendorOrder } from '../../lib/vendorPrintUtils';
 import { vendorAlert, voRowsProgress, STATUS_PCT, STATUS_LABELS, ALL_STATUSES, ALERT_CONFIG } from '../../lib/vendorUtils';
 import FollowUpTrail from '../followups/FollowUpTrail';
-import { useLightbox } from '../lightboxContext';
+import PhotoStrip from '../PhotoStrip';
 import { exportVendorCSV } from '../../lib/exportUtils';
 import VendorDesignsEditor from './VendorDesignsEditor';
 import SendVendorModal from './SendVendorModal';
@@ -39,7 +39,6 @@ const priorityLabels: Record<string, string> = {
 };
 
 export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete, onArchive, onRestore, onStatusChange, onWhoChange, onHoldToggle, onDesignsEdit, onMarkSent }: Props) {
-  const lightbox = useLightbox();
   const [receiving, setReceiving] = useState(false);
   const [showDesigns, setShowDesigns] = useState(false);
   const [whoDesignId, setWhoDesignId] = useState<string | null>(null);
@@ -140,17 +139,7 @@ export default function VendorOrderCard({ order, data, canEdit, onEdit, onDelete
             return (
               <div key={d.id} className={`flex items-center gap-2 bg-white border rounded-lg px-2.5 py-1.5 text-xs ${d.onHold ? 'border-amber-400/40 border-l-4 border-l-amber-400' : rowReceived ? 'border-green-500/30 border-l-4 border-l-green-500 bg-green-50/40' : 'border-black/10'}`}>
                 {rowPhotos.length > 0 && (
-                  <div className="flex gap-1 flex-shrink-0">
-                    {rowPhotos.slice(0, 3).map((img, i) => (
-                      <img key={i} src={img.data} alt="" loading="lazy" title="Click to enlarge"
-                        onClick={() => lightbox.open(rowPhotos.map(p => p.hqData || p.data), i)}
-                        className="w-9 h-9 rounded-[5px] object-cover border border-[#AFA9EC] cursor-zoom-in hover:brightness-95" />
-                    ))}
-                    {rowPhotos.length > 3 && (
-                      <button onClick={() => lightbox.open(rowPhotos.map(p => p.hqData || p.data), 3)}
-                        className="w-9 h-9 rounded-[5px] bg-black/[0.06] text-[10px] font-semibold text-[#1a1916]/60 hover:bg-black/10">+{rowPhotos.length - 3}</button>
-                    )}
-                  </div>
+                  <PhotoStrip images={rowPhotos} label={d.code || d.name} canEdit={false} onAdd={() => {}} onRemove={() => {}} />
                 )}
                 <span className="text-[#1a1916]/80 font-medium truncate flex-1 min-w-0">{d.code || d.name || '—'}</span>
                 <span className="text-[#1a1916]/55 flex-shrink-0">{voQty(d.sizes)} {d.unit || 'pcs'}</span>

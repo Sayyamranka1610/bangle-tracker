@@ -8,6 +8,8 @@ import { buildAuditLog } from '../lib/auditUtils';
 import { useLightbox } from '../components/lightboxContext';
 import { newestFirst } from '../lib/orderSort';
 import { markNewVendorOrder } from '../lib/vendorSend';
+import DevicePhotoTile from '../components/DevicePhotoTile';
+import { isDeviceOnly } from '../lib/photoUtils';
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
@@ -170,7 +172,7 @@ export default function Assign() {
                       const queued = isQueued(row);
                       return (
                         <div key={i} className="flex items-center gap-2 px-4 py-2">
-                          {row.thumb ? (
+                          {isDeviceOnly(row.thumb) ? <DevicePhotoTile compact className="w-9 h-9" /> : row.thumb ? (
                             <img src={row.thumb} alt="" title="Click to enlarge" onClick={() => lightbox.open([row.thumb!])}
                               className="w-9 h-9 rounded-[5px] object-cover border border-[#AFA9EC] cursor-zoom-in flex-shrink-0" />
                           ) : (

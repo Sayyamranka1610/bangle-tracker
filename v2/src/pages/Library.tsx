@@ -12,6 +12,8 @@ import ImportFolderModal from '../components/library/ImportFolderModal';
 import SyncR2Modal from '../components/library/SyncR2Modal';
 import RcloneGuideModal from '../components/library/RcloneGuideModal';
 import { useLightbox } from '../components/lightboxContext';
+import PhotoCoverageModal from '../components/library/PhotoCoverageModal';
+import UploadAssignModal from '../components/library/UploadAssignModal';
 
 export default function Library() {
   const lightbox = useLightbox();
@@ -30,6 +32,8 @@ export default function Library() {
   const [importModal, setImportModal] = useState(false);
   const [syncModal, setSyncModal] = useState(false);
   const [rcloneGuide, setRcloneGuide] = useState(false);
+  const [coverage, setCoverage] = useState(false);
+  const [assigning, setAssigning] = useState(false);
 
   // NOTE: this still trips eslint's react-hooks/set-state-in-effect rule
   // (it flags any setState reachable from an effect, even post-await) — this
@@ -223,6 +227,15 @@ export default function Library() {
           </>
         )}
       </div>
+
+      {!segment && (
+        <div className="flex gap-2 flex-wrap mb-4">
+          <button onClick={() => setCoverage(true)} className="text-xs font-semibold bg-[#A32D2D] hover:bg-[#8a2525] text-white rounded-lg px-3 py-2">📷 What still needs a photo?</button>
+          {canEdit && <button onClick={() => setAssigning(true)} className="text-xs font-semibold bg-[#534AB7] hover:bg-[#453d9e] text-white rounded-lg px-3 py-2">📸 Upload &amp; Assign</button>}
+        </div>
+      )}
+      {coverage && <PhotoCoverageModal data={state.data} library={entries} onClose={() => setCoverage(false)} />}
+      {assigning && <UploadAssignModal onClose={() => setAssigning(false)} />}
 
       {/* ── ROOT: segment cards ── */}
       {!segment && (

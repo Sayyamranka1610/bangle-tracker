@@ -7,6 +7,8 @@ import {
   type DashItem, type DashOrder,
 } from '../lib/dashboardUtils';
 import { useLightbox } from '../components/lightboxContext';
+import DevicePhotoTile from '../components/DevicePhotoTile';
+import { isDeviceOnly } from '../lib/photoUtils';
 
 // Client Dashboard — every client, their orders, and where each item is right
 // now. Read-only: this page never writes to Firebase.
@@ -84,7 +86,7 @@ function ItemCard({ item }: { item: DashItem }) {
 
   return (
     <div className="border border-black/10 rounded-lg overflow-hidden bg-white">
-      {img ? (
+      {isDeviceOnly(img) ? <DevicePhotoTile className="w-full h-24" /> : img ? (
         <img src={img} alt="" loading="lazy" title="Click to enlarge"
           onClick={() => lightbox.open((item.images ?? []).map(i => i.data))}
           className="w-full h-24 object-cover bg-white cursor-zoom-in"

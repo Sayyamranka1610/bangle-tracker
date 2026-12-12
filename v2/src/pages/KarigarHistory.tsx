@@ -4,6 +4,8 @@ import { useApp } from '../store/AppContext';
 import { karigarHistoryRows, imageForCode, buildKarigarHistoryExport, type KarigarHistoryRow } from '../lib/karigarHistoryUtils';
 import { familyOf } from '../lib/familyUtils';
 import { useLightbox } from '../components/lightboxContext';
+import DevicePhotoTile from '../components/DevicePhotoTile';
+import { isDeviceOnly } from '../lib/photoUtils';
 
 function fmtDate(ms: number): string {
   if (!ms) return '—';
@@ -106,7 +108,7 @@ function KarigarRow({ row, data, open, onToggle, onZoom }: {
     <>
       <tr className="border-t border-black/[0.07] cursor-pointer hover:bg-black/5" onClick={onToggle}>
         <td className="px-3 py-2">
-          {img ? (
+          {isDeviceOnly(img) ? <DevicePhotoTile className="w-16 h-16" /> : img ? (
             <img src={img} alt="" loading="lazy"
               onClick={e => { e.stopPropagation(); onZoom(img); }}
               className="w-16 h-16 rounded-lg object-cover border border-black/10 cursor-zoom-in" />

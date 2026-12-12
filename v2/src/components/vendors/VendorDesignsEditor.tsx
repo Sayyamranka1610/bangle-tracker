@@ -122,7 +122,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                     <tr key={d.id} className={rowClass(received, d.onHold)}>
                       {codeCell}
                       <td className="px-2 py-1">
-                        <PhotoStrip images={imgs} canEdit={canEdit}
+                        <PhotoStrip images={imgs} label={d.code || d.name} canEdit={canEdit}
                           onAdd={() => setPicker({ designId: d.id, varietyId: dv?.id ?? null, code: d.code ?? '' })}
                           onRemove={i => onEdit(removeImage(order, d.id, dv?.id ?? null, i), `Removed a photo in ${order.orderId}`, true)} />
                       </td>
@@ -149,7 +149,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                   <tr key={d.id} className={rowClass(false, d.onHold)}>
                     {codeCell}
                     <td className="px-2 py-1">
-                      <PhotoStrip images={d.images ?? []} canEdit={canEdit}
+                      <PhotoStrip images={d.images ?? []} label={d.code || d.name} canEdit={canEdit}
                         onAdd={() => setPicker({ designId: d.id, varietyId: null, code: d.code ?? '' })}
                         onRemove={i => onEdit(removeImage(order, d.id, null, i), `Removed a photo in ${order.orderId}`, true)} />
                     </td>
@@ -172,7 +172,7 @@ export default function VendorDesignsEditor({ order, data, units, canEdit, onEdi
                           : <span>{v.name || 'Variety'}</span>}
                       </td>
                       <td className="px-2 py-1">
-                        <PhotoStrip images={v.images ?? []} canEdit={canEdit}
+                        <PhotoStrip images={v.images ?? []} label={v.name} canEdit={canEdit}
                           onAdd={() => setPicker({ designId: d.id, varietyId: v.id, code: d.code ?? '' })}
                           onRemove={i => onEdit(removeImage(order, d.id, v.id, i), `Removed a photo in ${order.orderId}`, true)} />
                       </td>

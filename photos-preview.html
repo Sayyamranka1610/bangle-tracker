@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photos - preview (picture only)</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f8;margin:0;color:#1f2937;font-size:13px}
+h2{margin:24px 20px 6px;font-size:15px;color:#534AB7}
+.note{margin:0 20px 10px;color:#555}
+.box{margin:0 20px;background:#fff;border:1px solid #d9dbe6;border-radius:10px;max-width:700px;padding:12px 14px}
+button{font:inherit;padding:6px 11px;border:1px solid #c7c9e0;background:#fff;border-radius:7px;cursor:pointer}
+.p{background:#534AB7;color:#fff;border-color:#534AB7}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.ph{width:100px;height:100px;border-radius:8px;background:#e6e3fb;border:1.5px solid #AFA9EC;display:flex;align-items:center;justify-content:center;font-size:26px}
+.cap{font-size:11px;text-align:center;margin-top:3px;color:#3C3489;font-weight:600}
+.off{background:#FAEEDA;border:1.5px dashed #EBCB94;color:#854F0B;font-size:11px;text-align:center;flex-direction:column;padding:4px;width:92px;height:92px}
+.add{border-style:dashed;background:#fff;color:#888}
+.tile{flex:1;min-width:100px;border:1.5px solid #E8E7E0;background:#f7f6f2;border-radius:10px;padding:8px 11px}
+.tile b{font-size:20px;display:block}
+.fam{border:1.5px solid #E0DFFF;border-radius:10px;margin-top:9px;overflow:hidden}
+.fam .h{background:#F7F6FF;padding:8px 12px;font-weight:700;color:#3C3489}
+.fam .r{padding:7px 12px;border-top:1px solid #f0f0f8;display:flex;gap:10px}
+input{font:inherit;padding:6px 10px;border:1.5px solid #E0DFFF;border-radius:8px}
+.cols{display:flex;gap:12px;flex-wrap:wrap}.cols>div{flex:1;min-width:260px;border:1px solid #eee;border-radius:10px;padding:10px}
+</style></head><body>
+
+<h2>1. Bigger photos inside each design (customer and vendor orders)</h2>
+<p class="note">Today they are tiny thumbnails. Click any photo to enlarge, as now.</p>
+<div class="box"><b>913 · 12MM CNC</b><div class="row" style="margin-top:8px">
+<div><div class="ph">📿</div><div class="cap">913</div></div>
+<div><div class="ph">📿</div><div class="cap">SH-17</div></div>
+<div><div class="ph off">📵<br>Photo is on another device</div><div class="cap">SH-21</div></div>
+<div><div class="ph add">+</div><div class="cap">Add photo</div></div></div></div>
+
+<h2>2. "Stored on another device" tile</h2>
+<p class="note">32 photos in your data were never uploaded to the cloud. Today they show as a broken picture. They would show the yellow tile above instead. The tile does not recover them: that still needs "Migrate Images" in the old app, on the device that took them.</p>
+
+<h2>3. 📷 Photo coverage - what still needs shooting (button on the Library page)</h2>
+<div class="box">
+<div class="row">
+<div class="tile" style="background:#FCEBEB;border-color:#F09595;color:#A32D2D"><b>124</b>❌ Needs photo</div>
+<div class="tile"><b>31</b>🔗 In library</div><div class="tile"><b>18</b>🟡 Partly done</div><div class="tile"><b>402</b>✅ Covered</div><div class="tile"><b>575</b>All codes</div></div>
+<div class="row" style="margin-top:10px"><input style="flex:1" placeholder="Search code, family, design or client…"><label><input type="checkbox"> Include archived orders</label></div>
+<div class="fam"><div class="h">▾ 12MM CNC · 3 codes</div>
+<div class="r"><b style="width:70px">913</b><span style="flex:1">Client A · ORD-014 · 180 pcs</span></div>
+<div class="r"><b style="width:70px">1360.1</b><span style="flex:1">Client B · ORD-153 · 180 pcs</span></div></div>
+<div class="row" style="margin-top:10px"><button>📥 Export list</button><button>🖨️ Print shoot list</button></div>
+</div>
+<p class="note">The numbers in this picture are made up; the real screen counts your data.</p>
+
+<h2>4. 📸 Upload &amp; Assign (button on the Library page, owner only)</h2>
+<div class="box"><div class="cols">
+<div><b>Photos</b><p style="color:#666">Choose many at once. A photo named like the design code (913.jpg) is matched automatically.</p><button class="p">⬆ Choose photos</button>
+<div class="row" style="margin-top:8px"><div class="ph" style="width:70px;height:70px;border-color:#22C55E">📿</div><div class="ph" style="width:70px;height:70px">📿</div></div></div>
+<div><b>Designs with no photo</b>
+<p style="color:#666">Click a photo on the left, then a design here.</p>
+<div class="fam"><div class="r">ORD-014 › 913 — <b style="color:#1D9E75">✓ matched</b></div><div class="r">ORD-153 › 1360.2 — click to assign</div></div></div></div>
+<div style="margin-top:10px"><button class="p">💾 Save 1 assigned photo</button> <button>Close</button></div></div>
+
+<p class="note" style="margin:16px 20px 30px"><i>Picture only - nothing here works yet.</i></p>
+</body></html>

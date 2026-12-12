@@ -5,6 +5,8 @@ import { designTotalQty, designPct, STATUS_CONFIG, stageGroup, aggreagatedSizes,
 import SizeTable from './SizeTable';
 import StagePanel from './StagePanel';
 import { useLightbox } from '../lightboxContext';
+import DevicePhotoTile from '../DevicePhotoTile';
+import { isDeviceOnly } from '../../lib/photoUtils';
 
 interface Props {
   code: string;
@@ -48,7 +50,8 @@ export default function DesignGroupCard({ code, entries, canEdit, onStageUpdate 
     <div className="bg-white border border-black/10 rounded-xl overflow-hidden">
       {/* Group header */}
       <div className="px-4 py-3 bg-white border-b border-black/10 flex items-center gap-3">
-        {thumbnail && (
+        {isDeviceOnly(thumbnail) && <DevicePhotoTile compact className="w-10 h-10" />}
+        {thumbnail && !isDeviceOnly(thumbnail) && (
           <img
             src={thumbnail}
             alt={code}
@@ -149,7 +152,7 @@ export default function DesignGroupCard({ code, entries, canEdit, onStageUpdate 
                   {/* Images */}
                   {allImages.length > 0 && (
                     <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
-                      {allImages.map((img, ii) => (
+                      {allImages.map((img, ii) => isDeviceOnly(img.data) ? <DevicePhotoTile key={ii} className="w-20 h-20" /> : (
                         <img
                           key={ii}
                           src={img.data}

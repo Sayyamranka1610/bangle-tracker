@@ -9,9 +9,11 @@ export default function LightboxProvider({ children }: { children: ReactNode }) 
   const [state, setState] = useState<{ images: string[]; idx: number } | null>(null);
 
   const open = useCallback((images: string[], start = 0) => {
-    const list = images.filter(Boolean);
+    const shown = (s: string) => !!s && !s.startsWith('__IDB__');
+    const list = images.filter(shown);
     if (!list.length) return;
-    setState({ images: list, idx: Math.min(Math.max(start, 0), list.length - 1) });
+    const idx = images.slice(0, Math.max(start, 0)).filter(shown).length;
+    setState({ images: list, idx: Math.min(idx, list.length - 1) });
   }, []);
   const api = useMemo(() => ({ open }), [open]);
 
