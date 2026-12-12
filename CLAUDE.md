@@ -57,6 +57,8 @@ Two parallel Claude Code conversations are running simultaneously. Identify whic
 
 **Linking file:** `PHASE2_TRACKER.md` in the repo root. Both sessions read and write it to stay in sync.
 
+**Only one chat builds Phase 2 (owner instruction, 2026-12-12):** "No other chat except here shall be building or making changes to Phase 2." That chat is **"Phase 2 build (fork)"** (session `local_152dba54-5e3f-42bd-8b3e-282b746ab69e`). Every other chat, even one told "Continue Phase 2 session", must **not** edit, commit or deploy anything in `./v2/`; tell the owner to use that chat instead. Only the owner can move this to another chat. Current-app chats keep doing their normal job: change `bangle_v19.html` and log each new feature as "Pending" in `PHASE2_TRACKER.md`.
+
 **No data migration:** Phase 2 connects to the same Firebase DB. Cutover = swap Cloudflare Pages URL.
 
 ---
