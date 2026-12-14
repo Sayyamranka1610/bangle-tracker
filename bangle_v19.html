@@ -21031,7 +21031,12 @@ let _rowCache=null;
 function rowByKey(k){return rows().find(r=>r.key===k)||null;}
 function pendFor(){const m={};Object.keys(UPD).forEach(b=>Object.values(UPD[b]||{}).forEach(u=>{if(u&&u.key)m[u.key]=(m[u.key]||0)+(Number(u.n)||0);}));return m;}
 function updList(){const a=[];Object.keys(UPD).forEach(b=>Object.keys(UPD[b]||{}).forEach(id=>{const u=UPD[b][id];if(u)a.push({b,id,u});}));return a;}
-const isNum=x=>x.u.type!=='flag'&&x.u.type!=='pipe';
+const isNum=x=>x.u.type!=='flag'&&x.u.type!=='pipe'&&x.u.type!=='eta';
+// newest delivery promise for every line that is still open
+function etaByKey(){const m={};updList().forEach(x=>{if(x.u.type==='eta'&&(!m[x.u.key]||x.u.at>m[x.u.key].at))m[x.u.key]=x.u;});return m;}
+const todayIN=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
+function etaList(){const m=etaByKey(),pend=pendFor();return rows().filter(r=>!r.received&&r.total>0&&r.done+(pend[r.key]||0)<r.total-1e-9).map(r=>({r,e:m[r.key]||null}));}
+const nLate=()=>etaList().filter(x=>x.e&&x.e.date<todayIN()).length;
 const nReview=()=>updList().filter(isNum).length;
 const pipeList=()=>updList().filter(x=>x.u.type==='pipe').map(x=>({...x,r:rowByKey(x.u.key)})).filter(x=>x.r&&!x.r.received&&x.r.left>0).sort((a,b)=>(a.u.at||0)-(b.u.at||0));
 const showable=r=>!r.issue||r.issue==='photo';   // a missing photo no longer hides a line
@@ -21077,7 +21082,7 @@ function qStep(v,key,d){const L=qList(v);const i=L.findIndex(r=>r.key===key);if(
 function qDue(key,val){if(!canWrite())return;const r=rowByKey(key);if(!r)return;if(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(val))r.holder.kgDue=val;else delete r.holder.kgDue;save();publishAll();draw();}
 function buildWork(vendor){
   const lines=openRows().filter(r=>r.vendor===vendor&&showable(r)).sort(qCmp)
-    .map((r,i)=>({key:r.key,code:r.code,v:r.vn||'',name:r.name,img:r.img,unit:r.unit,total:r2(r.total),done:r2(r.done),seq:i+1,due:r.due||''}));
+    .map((r,i)=>({key:r.key,code:r.code,v:r.vn||'',name:r.name,img:r.img,unit:r.unit,total:r2(r.total),done:r2(r.done),seq:i+1,due:r.due||'',ra:Math.max(0,...(r.holder.kgLog||[]).map(l=>l.at||0))}));
   return {name:vendor,lines};
 }
 async function publishAll(force){
@@ -21107,9 +21112,12 @@ function typing(){const a=document.activeElement;const m=document.getElementById
 async function autoClean(){
   const all=rows();const logged=new Set();all.forEach(r=>(r.holder.kgLog||[]).forEach(l=>logged.add(l.id)));
   for(const x of updList()){
-    if(logged.has(x.id)){try{await fbDel('karigarUpdates/'+x.b+'/'+x.id);delete UPD[x.b][x.id];}catch(e){}}
+    // a delivery promise is finished with once you have ticked the design received
+    const gone=x.u.type==='eta'&&canEdit()&&(rowByKey(x.u.key)||{}).received;
+    if(logged.has(x.id)||gone){try{await fbDel('karigarUpdates/'+x.b+'/'+x.id);delete UPD[x.b][x.id];}catch(e){}}
   }
 }
+const canEdit=()=>!(typeof _readOnly!=='undefined'&&_readOnly);
 function paintBadge(){
   const n=nReview()+pipeList().length;const el=document.getElementById('kt-badge');
   if(el){el.textContent=n?String(n):'';el.style.display=n?'inline-block':'none';}
@@ -21194,7 +21202,7 @@ async function revokeLink(v){
 }
 function linkMsg(v){const l=linkOf(v);if(!l)return '';const url=PAGE_URL+'?t='+l.t;
   return cap1(v)+'\nYe link pin karke rakho. Maal bane ya pipe na aaye to yahan bharo:\n'+url;}
-function remindMsg(v){const l=linkOf(v);if(!l)return '';return cap1(v)+'\nReminder: kitna maal bana, apne pinned link par bhar do.\n'+PAGE_URL+'?t='+l.t;}
+function remindMsg(v){const l=linkOf(v);if(!l)return '';return cap1(v)+'\nReminder: apne pinned link par bhar do — kya ready hai, kiska pipe baaki hai, aur delivery kitne din mein.\n'+PAGE_URL+'?t='+l.t;}
 function copyText(t,btn){const done=()=>{if(btn){btn.textContent='✓ Copy ho gaya';}};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{prompt('Copy karo:',t);});else prompt('Copy karo:',t);}
 function copyMsg(v,btn){copyText(linkMsg(v),btn);}
@@ -21231,6 +21239,23 @@ function vMade(){
       h+='<div class="kg-ib">'+thumb(r)+'<div><b>'+esc(pipeTitle(r))+'</b> <span class="kg-sub">'+esc(r.voId)+' · '+num2(r.total)+' '+esc(r.unit)+'</span><div>'+linkChips(r)+'</div><span class="kg-chip '+(x.unseen?'kg-o':'kg-g')+'">'+(x.unseen?'Naya — Review baaki':'Aapne dekh liya')+'</span> <span class="kg-sub">'+(x.at?'bataya '+new Date(x.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):'')+'</span></div><button class="kg-btn kg-rd" onclick="KG.sendBack(\''+esc(r.key)+'\')">↩ Nahi bana</button></div>';});
     h+='</div>';
   });
+  return h+'</div>';
+}
+
+/* ── delivery promises ── */
+const dShow=d=>new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+function vEta(){
+  const all=etaList(),today=todayIN();
+  const got=all.filter(x=>x.e).sort((a,b)=>a.e.date.localeCompare(b.e.date));
+  const linked=new Set(Object.values(LINKS).filter(l=>l&&l.active).map(l=>l.vendor));
+  const none={};all.filter(x=>!x.e&&linked.has(x.r.vendor)).forEach(x=>{none[x.r.vendor]=(none[x.r.vendor]||0)+1;});
+  let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">📅 Delivery dates</div><div class="kg-sub">Karigar ne link par jitne din bataye, unse bani tareekh. Late sabse upar. Isse vendor ya customer order <b>nahi badalta</b>.</div>';
+  if(!got.length)h+='<div class="kg-eff" style="margin-top:10px">Abhi kisi ne date nahi di.</div>';
+  got.forEach(x=>{const r=x.r,e=x.e,diff=Math.round((Date.parse(e.date)-Date.parse(today))/DAY);
+    const chip=diff<0?'<span class="kg-chip kg-r">'+(-diff)+' din late</span>':diff===0?'<span class="kg-chip kg-o">Aaj dena hai</span>':diff<=2?'<span class="kg-chip kg-o">'+diff+' din baaki</span>':'<span class="kg-chip kg-g">'+diff+' din baaki</span>';
+    h+='<div class="kg-ib">'+thumb(r)+'<div><b>'+esc(r.vendor)+' · '+esc(pipeTitle(r))+'</b> <span class="kg-sub">'+esc(r.voId)+' · baaki '+num2(r.left)+' '+esc(r.unit)+'</span><div>'+chip+' <b>'+dShow(e.date)+'</b> <span class="kg-sub">'+dShow(new Date(e.at+19800000).toISOString().slice(0,10))+' ko '+e.days+' din bola</span>'+(e.changes?' <span class="kg-chip kg-p">date badli '+e.changes+' baar (pehle '+dShow(e.prev)+')</span>':'')+'</div></div></div>';});
+  const ns=Object.entries(none).sort((a,b)=>b[1]-a[1]);
+  if(ns.length)h+='<div class="kg-oc"><b>Date abhi nahi di</b> <span class="kg-sub">(jinko link diya hai)</span>'+ns.map(n=>'<div class="kg-sub">'+esc(n[0])+' — '+n[1]+' design</div>').join('')+'</div>';
   return h+'</div>';
 }
 
@@ -21293,7 +21318,7 @@ const linkChips=r=>r.srcs.length?r.srcs.map(s=>'<span class="kg-chip kg-p">'+esc
 const issueChip=r=>r.issue==='photo'?'<span class="kg-chip kg-r">⚠ photo nahi</span>':r.issue==='unit'?'<span class="kg-chip kg-r">⚠ unit set karo</span>':'';
 function tabs(){
   const n=nReview();
-  const T=[['board','1. Kiske paas kitna kaam'],['review','2. Review'+(n?' ('+n+')':'')],['made','🏭 Ban gaya'+(madeList().length?' ('+madeList().length+')':'')],['pipe','📦 Pipe chahiye'+(pipeList().length?' ('+pipeList().length+')':'')],['queue','🗓 Kaam ka kram'],['vo','3. Vendor order-wise'],['ai','4. 🤖 Kisko kya do'],['calls','5. Reminder'],['links','6. 🔗 Links']];
+  const T=[['board','1. Kiske paas kitna kaam'],['review','2. Review'+(n?' ('+n+')':'')],['made','🏭 Ban gaya'+(madeList().length?' ('+madeList().length+')':'')],['pipe','📦 Pipe chahiye'+(pipeList().length?' ('+pipeList().length+')':'')],['eta','📅 Delivery'+(nLate()?' ('+nLate()+' late)':'')],['queue','🗓 Kaam ka kram'],['vo','3. Vendor order-wise'],['ai','4. 🤖 Kisko kya do'],['calls','5. Reminder'],['links','6. 🔗 Links']];
   return '<div class="kg-pills">'+T.map(t=>'<button class="kg-pill'+(sub===t[0]?' on':'')+'" onclick="KG.go(\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div>';
 }
 function roBanner(){return (typeof _readOnly!=='undefined'&&_readOnly)?'<div class="kg-warn">🔒 Read-only mode — dekh sakte ho, par approve / link / update likhne ke liye edit access chahiye.</div>':'';}
@@ -21302,7 +21327,7 @@ setInterval(gate,1000);
 function draw(){
   const el=document.getElementById('view-ktrack');if(!el)return;
   if(!isOwner()){el.innerHTML='';return;}
-  const fn={board:vBoard,review:vReview,pipe:vPipe,made:vMade,queue:vQueue,vo:vVO,ai:vAI,calls:vCalls,links:vLinks}[sub]||vBoard;
+  const fn={board:vBoard,review:vReview,pipe:vPipe,eta:vEta,made:vMade,queue:vQueue,vo:vVO,ai:vAI,calls:vCalls,links:vLinks}[sub]||vBoard;
   let h;try{h=fn();}catch(e){console.error('[KG] draw error',e);h='<div class="kg-warn">Kuch gadbad hui — page refresh karo. ('+esc(e.message)+')</div>';}
   const sc=window.scrollY;el.innerHTML=injectStyle()+tabs()+roBanner()+h+'<div id="kg-modal"></div>';window.scrollTo(0,sc);
 }

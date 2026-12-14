@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>Siddhi Bangles — Aaj ka kaam</title>
+<title>Siddhi Bangles — Your work</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#F6F5FD;color:#1a1750;font-size:16px;min-height:100vh;padding-bottom:130px}
@@ -33,6 +33,9 @@ body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background
 .msg{font-size:15px;font-weight:700;margin-top:7px;min-height:20px}.msg.ok{color:#1B5E20}.msg.er{color:#B71C1C}
 .prob{background:#fff;border:3px solid #D0CCF5;border-radius:18px;padding:14px;margin-bottom:16px}
 .prob h3{font-size:17px;font-weight:800}.prob h3 small{font-weight:500;color:#777;font-size:13px}
+.tabs{display:flex;gap:8px;padding:10px 12px 0}.tabs button{flex:1;padding:12px;font-size:16px;font-weight:800;border-radius:12px;border:2px solid #D0CCF5;background:#fff;color:#534AB7}.tabs button.on{background:#534AB7;border-color:#534AB7;color:#fff}
+.sec{font-size:16px;margin:14px 0 8px}.rq .late{color:#B71C1C}
+.allbtn.on{background:#2E7D32;border-color:#2E7D32;color:#fff}
 .pbtn{display:block;width:100%;margin-top:9px;padding:15px;font-size:18px;font-weight:800;border-radius:14px;border:3px solid #D0CCF5;background:#fff;color:#3C3489}
 .pbtn.on{background:#FFF3E0;border-color:#FB8C00;color:#BF360C}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:2px solid #E8E6F8;padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:6}
@@ -63,7 +66,7 @@ body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background
 </style>
 </head>
 <body>
-<div id="app"><div class="center"><div class="big">⏳</div><p>Khul raha hai…</p></div></div>
+<div id="app"><div class="center"><div class="big">⏳</div><p>Opening…</p></div></div>
 <div id="lb"></div><div class="toast" id="toast"></div>
 <script>
 // Where the gatekeeper Worker lives. (Test copy points at the pretend worker.)
@@ -71,34 +74,41 @@ const WORKER_URL=(window.KARIGAR_WORKER_URL||'https://bt-karigar.sayyamranka09.w
 const T=(new URLSearchParams(location.search).get('t')||'').trim();
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>{n=Math.round(n*100)/100;return n.toLocaleString('en-IN');};
-let DATA=null,DRAFT={},PIPE={},FLAG='',SID='',SENT=0,BUSY=false,LOADED=0;
+let DATA=null,DRAFT={},PIPE={},ETA={},SID='',SENT=0,BUSY=false,LOADED=0;
 const DKEY='kt_draft_'+T;
-function loadDraft(){try{const d=JSON.parse(localStorage.getItem(DKEY)||'{}');DRAFT=d.v||{};PIPE=d.p||{};FLAG=d.f||'';SID=d.s||'';}catch(e){}}
-function saveDraft(){try{localStorage.setItem(DKEY,JSON.stringify({v:DRAFT,p:PIPE,f:FLAG,s:SID}));}catch(e){}}
+function loadDraft(){try{const d=JSON.parse(localStorage.getItem(DKEY)||'{}');DRAFT=d.v||{};PIPE=d.p||{};ETA=d.e||{};SID=d.s||'';}catch(e){}}
+function saveDraft(){try{localStorage.setItem(DKEY,JSON.stringify({v:DRAFT,p:PIPE,e:ETA,s:SID}));}catch(e){}}
 function newSid(){return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(()=>t.style.display='none',4500);}
 async function api(path,opt){const r=await fetch(WORKER_URL+path,opt);let j=null;try{j=await r.json();}catch(e){}return {s:r.status,j};}
 async function load(){
   const app=document.getElementById('app');
-  if(!T){app.innerHTML=center('🔗','Link adhoora hai','Siddhi Bangles se poora link dobara maango.');return;}
+  if(!T){app.innerHTML=center('🔗','Link is incomplete','Ask Siddhi Bangles to send the full link again.');return;}
   try{
     const r=await api('/work?t='+encodeURIComponent(T));
-    if(r.s===404||r.s===400){app.innerHTML=center('🚫','Ye link band hai','Siddhi Bangles se naya link maango.');return;}
+    if(r.s===404||r.s===400){app.innerHTML=center('🚫','This link is switched off','Ask Siddhi Bangles for a new link.');return;}
     if(r.s!==200||!r.j)throw new Error('x');
     DATA=r.j;LOADED=Date.now();prune();render();
-  }catch(e){app.innerHTML=center('📶','Net nahi chal raha','Net check karke dobara dabao.','<button class="btn2" onclick="load()">🔄 Dobara try karo</button>');}
+  }catch(e){app.innerHTML=center('📶','No internet','Check internet and try again.','<button class="btn2" onclick="load()">🔄 Try again</button>');}
 }
-// drop unsent entries for designs that are finished or removed, so they can never block "Bhejo"
+// drop unsent entries for designs that are finished or removed, so they can never block Send
 function prune(){
   const by={};DATA.lines.forEach(l=>by[l.key]=l);
   Object.keys(DRAFT).forEach(k=>{if(!by[k]||!(by[k].left>0))delete DRAFT[k];});
   Object.keys(PIPE).forEach(k=>{if(!by[k]||PIPE[k]===!!by[k].pipe)delete PIPE[k];});
+  Object.keys(ETA).forEach(k=>{if(!NEWHELPER()||!by[k]||!(by[k].left>0))delete ETA[k];});
   saveDraft();
 }
 const title=l=>!l.v||l.v==='Default'?l.code:(l.v.indexOf(l.code)>=0?l.v:l.code+' · '+l.v);
 const hasPipe=l=>l.key in PIPE?PIPE[l.key]:!!l.pipe;
-const touched=()=>new Set([...Object.keys(DRAFT),...Object.keys(PIPE)]);
-function togglePipe(i){const l=DATA.lines[i],want=!hasPipe(l);if(want===!!l.pipe)delete PIPE[l.key];else PIPE[l.key]=want;saveDraft();const y=document.getElementById('sh').firstChild.scrollTop;openLine(i);document.getElementById('sh').firstChild.scrollTop=y;refreshRow(i);refreshBar();}
+const touched=()=>new Set([...Object.keys(DRAFT),...Object.keys(PIPE),...Object.keys(ETA)]);
+// today + n days, as YYYY-MM-DD on the phone's own calendar
+function inDays(n){const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function toggleReady(i){const l=DATA.lines[i];if(l.key in DRAFT)delete DRAFT[l.key];else{DRAFT[l.key]=l.left;delete ETA[l.key];}saveDraft();reopen(i);}
+function onDays(i,el){const l=DATA.lines[i];const t=el.value.replace(/[^0-9]/g,'').slice(0,3);if(el.value!==t)el.value=t;const n=Number(t);if(n>0&&n<=365)ETA[l.key]=n;else delete ETA[l.key];saveDraft();dayMsg(i);refreshRow(i);refreshBar();}
+function dayMsg(i){const l=DATA.lines[i],m=document.getElementById('dm'+i),el=document.getElementById('d'+i);if(!m)return;const n=ETA[l.key];if(n){m.className='msg ok';m.textContent='Delivery by '+fmtD(inDays(n));}else if(el&&el.value){m.className='msg er';m.textContent='Enter days from 1 to 365';}else{m.className='msg';m.textContent='';}}
+function reopen(i){const y=document.getElementById('sh').firstChild.scrollTop;openLine(i);document.getElementById('sh').firstChild.scrollTop=y;refreshRow(i);refreshBar();}
+function togglePipe(i){const l=DATA.lines[i],want=!hasPipe(l);if(want===!!l.pipe)delete PIPE[l.key];else PIPE[l.key]=want;saveDraft();reopen(i);}
 // a pinned tab left open for days fetches fresh figures when the karigar comes back to it
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&DATA&&OPEN<0&&!BUSY&&Date.now()-LOADED>60000)load();});
 function center(big,h,p,extra){return `<div class="center"><div class="big">${big}</div><h2>${h}</h2><p>${p}</p>${extra||''}</div>`;}
@@ -108,66 +118,71 @@ const TODAY=new Date().toISOString().slice(0,10);
 function render(){
   const app=document.getElementById('app');
   const lines=DATA.lines;
-  if(!lines.length){app.innerHTML='<div class="head"><div class="hi">'+esc(DATA.name)+'</div></div>'+center('🙏','Abhi koi kaam nahi laga','Naya kaam aate hi yahan dikhega.','<button class="btn2" onclick="load()">🔄 Dekho</button>');return;}
-  let h='<div class="head"><div class="hi">'+esc(DATA.name)+'</div><span class="cnt" id="cnt"></span></div><div class="srch"><input id="q" type="search" placeholder="🔍 Design number likho…" oninput="filt(this.value)"></div><div class="hint2">Jis design ka number batana hai, use dabao</div><div class="wrap" id="lst">';
+  if(TAB==='mine'){app.innerHTML='<div class="head"><div class="hi">'+esc(DATA.name)+'</div></div>'+tabs()+'<div class="wrap">'+mineHtml()+'</div><div id="sh"></div>';return;}
+  if(!lines.length){app.innerHTML='<div class="head"><div class="hi">'+esc(DATA.name)+'</div></div>'+tabs()+center('🙏','No work pending right now','New work will show here.','<button class="btn2" onclick="load()">🔄 Refresh</button>');return;}
+  let h='<div class="head"><div class="hi">'+esc(DATA.name)+'</div><span class="cnt" id="cnt"></span></div>'+tabs()+'<div class="srch"><input id="q" type="search" placeholder="🔍 Search design number…" oninput="filt(this.value)"></div><div class="hint2">Tap a design to update it</div><div class="wrap" id="lst">';
   lines.forEach((l,i)=>{h+=rowHtml(l,i);});
-  h+='</div><div class="wrap"><div class="prob"><h3>Koi dikkat hai? <small>(zaroori nahi)</small></h3><button class="pbtn'+(FLAG==='kam'?' on':'')+'" onclick="setFlag(\'kam\')">👷 Kaarigar kam hain</button><button class="pbtn'+(FLAG==='mach'?' on':'')+'" onclick="setFlag(\'mach\')">🔧 Machine kharab</button></div></div><div class="bar"><button class="send" id="send" onclick="send()">Bhejo</button><div class="hint">Jo khaali chhoda wo jaisa tha waisa rahega</div></div><div id="sh"></div>';
+  h+='</div><div class="bar"><button class="send" id="send" onclick="send()">Send</button><div class="hint">Designs you did not touch stay the same</div></div><div id="sh"></div>';
   app.innerHTML=h;refreshBar();
 }
 function rowHtml(l,i){
-  const v=DRAFT[l.key];const late=l.due&&l.due<TODAY,bad=v>l.left+1e-9,pp=hasPipe(l);
-  return '<div class="row'+(bad?' bad':(v>0||l.key in PIPE?' has':''))+'" id="r'+i+'" data-s="'+esc((l.code+' '+l.v+' '+l.name).toLowerCase())+'" onclick="openLine('+i+')"><div class="no">'+(i+1)+'</div>'+(l.img?'<img class="th" loading="lazy" src="'+esc(l.img)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th none">Photo<br>nahi</div>')+'<div class="rb"><div class="rc">'+esc(title(l))+'</div><div class="rq">'+(l.left>0?'Baaki '+fmt(l.left)+' '+esc(l.unit):'Bata diya ✓')+(l.due?' · <span class="'+(late?'late':'')+'">Kab tak '+fmtD(l.due)+'</span>':'')+(pp?' · <span class="pp">📦 Pipe nahi aaya</span>':'')+'</div></div><div class="rv">'+(v>0?'✔ '+fmt(v):'›')+'</div></div>';
+  const rd=l.key in DRAFT,late=l.due&&l.due<TODAY,pp=hasPipe(l),eta=ETA[l.key]?inDays(ETA[l.key]):(l.eta&&l.eta.date)||'',el=eta&&eta<inDays(0);
+  return '<div class="row'+(rd||l.key in PIPE||l.key in ETA?' has':'')+'" id="r'+i+'" data-s="'+esc((l.code+' '+l.v+' '+l.name).toLowerCase())+'" onclick="openLine('+i+')"><div class="no">'+(i+1)+'</div>'+(l.img?'<img class="th" loading="lazy" src="'+esc(l.img)+'" onerror="this.style.visibility=\'hidden\'">':'<div class="th none">No<br>photo</div>')+'<div class="rb"><div class="rc">'+esc(title(l))+'</div><div class="rq">'+(l.left>0?'Qty '+fmt(l.left)+' '+esc(l.unit):'Updated ✓')+(l.due?' · <span class="'+(late?'late':'')+'">Due '+fmtD(l.due)+'</span>':'')+(eta?' · <span class="'+(el?'late':'')+'">🚚 By '+fmtD(eta)+'</span>':'')+(pp?' · <span class="pp">📦 Pipe pending</span>':'')+'</div></div><div class="rv">'+(rd?'✔ Ready':'›')+'</div></div>';
 }
 function refreshRow(i){const e=document.getElementById('r'+i);if(e)e.outerHTML=rowHtml(DATA.lines[i],i);}
 function filt(q){q=q.trim().toLowerCase();document.querySelectorAll('#lst .row').forEach(r=>{r.style.display=(!q||r.dataset.s.includes(q))?'':'none';});}
 let OPEN=-1;
+let TAB='work';
+// delivery days and My updates need the newer helper; until it is deployed they stay hidden
+const NEWHELPER=()=>!!DATA&&Array.isArray(DATA.ready);
+function showTab(t){TAB=t;render();window.scrollTo(0,0);}
+const day=ts=>new Date(ts).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+function tabs(){if(!NEWHELPER())return '';const u=DATA.lines.filter(l=>(l.eta&&l.eta.date)||l.pipe).length+(DATA.ready||[]).length;return '<div class="tabs"><button class="'+(TAB==='work'?'on':'')+'" onclick="showTab(\'work\')">My work ('+DATA.lines.length+')</button><button class="'+(TAB==='mine'?'on':'')+'" onclick="showTab(\'mine\')">My updates ('+u+')</button></div>';}
+function mineRow(l,note,i){return '<div class="row"'+(i>=0?' onclick="openLine('+i+')"':'')+'>'+(l.img?'<img class="th" loading="lazy" src="'+esc(l.img)+'">':'<div class="th none">No<br>photo</div>')+'<div class="rb"><div class="rc">'+esc(title(l))+'</div><div class="rq">'+note+'</div></div><div class="rv">'+(i>=0?'›':'')+'</div></div>';}
+function mineHtml(){
+  const L=DATA.lines.map((l,i)=>({l,i})),sec=(h,rows)=>rows.length?'<h3 class="sec">'+h+' ('+rows.length+')</h3>'+rows.join(''):'';
+  const due=L.filter(x=>x.l.eta&&x.l.eta.date).sort((a,b)=>a.l.eta.date.localeCompare(b.l.eta.date)).map(x=>mineRow(x.l,'Qty '+fmt(x.l.left)+' '+esc(x.l.unit)+' · <span class="'+(x.l.eta.date<inDays(0)?'late':'')+'">🚚 By '+fmtD(x.l.eta.date)+(x.l.eta.date<inDays(0)?' (late)':'')+'</span>',x.i));
+  const pipe=L.filter(x=>x.l.pipe).map(x=>mineRow(x.l,'Qty '+fmt(x.l.left)+' '+esc(x.l.unit)+' · <span class="pp">📦 Pipe pending</span>',x.i));
+  const rd=(DATA.ready||[]).slice().sort((a,b)=>b.at-a.at).map(l=>mineRow(l,'Qty '+fmt(l.qty)+' '+esc(l.unit)+' · ✅ Ready'+(l.at?', sent '+day(l.at):''),-1));
+  return sec('🚚 To deliver',due)+sec('📦 Pipe pending',pipe)+sec('✅ Ready, not yet received by Siddhi',rd)||'<div class="center"><p>Nothing sent yet.</p></div>';
+}
 function openLine(i){
   OPEN=i;const l=DATA.lines[i],v=DRAFT[l.key],n=DATA.lines.length,late=l.due&&l.due<TODAY;
-  document.getElementById('sh').innerHTML='<div class="sheet"><div class="sbar"><button onclick="closeLine()">‹ Wapas</button><span><b>'+(i+1)+'</b> / '+n+'</span><span><button '+(i?'':'disabled')+' onclick="openLine('+(i-1)+')">◀</button> <button '+(i<n-1?'':'disabled')+' onclick="openLine('+(i+1)+')">▶</button></span></div>'
-   +'<div class="card" id="c'+i+'">'+(l.img?'<div class="imgw" id="im'+i+'"><img src="'+esc(l.img)+'" onclick="zoom('+i+')" onerror="imgFail('+i+')"><span class="zoom">🔍 Dabao — bada dikhega</span></div>':'<div class="noimg">📷 Is design ki photo nahi hai</div>')+'<div class="pb"><div class="code">'+esc(title(l))+'</div><div class="nm">'+esc(l.name)+'</div>'
-   +(l.due?'<div class="qty"><span class="q'+(late?' left':'')+'">Kab tak: '+fmtD(l.due)+'</span></div>':'')
-   +'<div class="qty"><span class="q">Kul: '+fmt(l.total)+' '+esc(l.unit)+'</span><span class="q left">Baaki: '+fmt(l.left)+' '+esc(l.unit)+'</span>'+(l.pending>0?'<span class="q pend">Pehle bataya: '+fmt(l.pending)+' — hum dekh rahe hain</span>':'')+'</div>'
-   +(l.left>0?'<div class="lab">Aur kitna bana? <small>Pichli baar batane ke baad · '+esc(l.unit)+' mein likho</small></div><input class="nb" id="n'+i+'" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="'+(v||'')+'" oninput="onNum('+i+',this.value)"><div class="msg" id="m'+i+'"></div><button class="allbtn" onclick="allDone('+i+')">✅ Poora ban gaya ('+fmt(l.left)+' '+esc(l.unit)+')</button>':'<div class="msg ok" style="margin-top:12px">✅ Is design ka poora bata diya</div>')
-   +'<button class="pipebtn'+(hasPipe(l)?' on':'')+'" onclick="togglePipe('+i+')">'+(hasPipe(l)?'📦 Pipe nahi aaya ✔ <small>(hatane ke liye dabao)</small>':'📦 Is design ka pipe nahi aaya')+'</button>'
-   +'<button class="send" style="margin-top:12px" onclick="'+(i<n-1?'openLine('+(i+1)+')':'closeLine()')+'">'+(i<n-1?'Agla design ▶':'Ho gaya ✔')+'</button></div></div></div>';
-  document.body.style.overflow='hidden';document.getElementById('sh').scrollTop=0;checkLine(i);
+  document.getElementById('sh').innerHTML='<div class="sheet"><div class="sbar"><button onclick="closeLine()">‹ Back</button><span><b>'+(i+1)+'</b> / '+n+'</span><span><button '+(i?'':'disabled')+' onclick="openLine('+(i-1)+')">◀</button> <button '+(i<n-1?'':'disabled')+' onclick="openLine('+(i+1)+')">▶</button></span></div>'
+   +'<div class="card" id="c'+i+'">'+(l.img?'<div class="imgw" id="im'+i+'"><img src="'+esc(l.img)+'" onclick="zoom('+i+')" onerror="imgFail('+i+')"><span class="zoom">🔍 Tap to zoom</span></div>':'<div class="noimg">📷 No photo for this design</div>')+'<div class="pb"><div class="code">'+esc(title(l))+'</div><div class="nm">'+esc(l.name)+'</div>'
+   +(l.due?'<div class="qty"><span class="q'+(late?' left':'')+'">Due date: '+fmtD(l.due)+'</span></div>':'')
+   +'<div class="qty"><span class="q">Qty: '+fmt(l.left)+' '+esc(l.unit)+'</span></div>'
+   +(l.left>0?'<button class="allbtn'+(l.key in DRAFT?' on':'')+'" id="rd'+i+'" onclick="toggleReady('+i+')">'+(l.key in DRAFT?'✔ Ready ho gaya hai <small>(tap to remove)</small>':'✅ Ready ho gaya hai')+'</button>':'<div class="msg ok" style="margin-top:12px">✅ Already marked ready</div>')
+   +'<button class="pipebtn'+(hasPipe(l)?' on':'')+'" onclick="togglePipe('+i+')">'+(hasPipe(l)?'📦 Pipe milna baaki hai ✔ <small>(tap to remove)</small>':'📦 Pipe milna baaki hai')+'</button>'
+   +(NEWHELPER()&&l.left>0&&!(l.key in DRAFT)?'<div class="lab">🚚 Delivery time <small>How many days from today? Numbers only</small></div>'+(l.eta&&l.eta.date?'<div class="qty"><span class="q'+(l.eta.date<inDays(0)?' left':'')+'">You said: by '+fmtD(l.eta.date)+''+(l.eta.date<inDays(0)?' — date passed, enter new days':'')+'</span></div>':'')+'<input class="nb" id="d'+i+'" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" placeholder="days" value="'+(ETA[l.key]||'')+'" oninput="onDays('+i+',this)"><div class="msg" id="dm'+i+'"></div>':'')
+   +'<button class="send" style="margin-top:12px" onclick="'+(i<n-1?'openLine('+(i+1)+')':'closeLine()')+'">'+(i<n-1?'Next design ▶':'Done ✔')+'</button></div></div></div>';
+  document.body.style.overflow='hidden';document.getElementById('sh').scrollTop=0;dayMsg(i);
 }
 function closeLine(){OPEN=-1;document.getElementById('sh').innerHTML='';document.body.style.overflow='';}
 function zoom(i){const l=DATA.lines[i];document.getElementById('lb').innerHTML=`<div class="lb" onclick="this.parentNode.innerHTML=''"><img src="${esc(l.img)}"><span>✕</span></div>`;}
-function imgFail(i){const e=document.getElementById('im'+i);if(e)e.innerHTML=`<div class="imgfail"><div style="font-size:34px">📷</div><div>Photo load nahi hui</div><button class="btn2" style="margin:0;padding:12px 18px;font-size:16px" onclick="retryImg(${i})">Dobara try karo</button></div>`;}
+function imgFail(i){const e=document.getElementById('im'+i);if(e)e.innerHTML=`<div class="imgfail"><div style="font-size:34px">📷</div><div>Photo did not load</div><button class="btn2" style="margin:0;padding:12px 18px;font-size:16px" onclick="retryImg(${i})">Try again</button></div>`;}
 function retryImg(i){const l=DATA.lines[i];document.getElementById('im'+i).innerHTML=`<img src="${esc(l.img)}?r=${Date.now()}" onerror="imgFail(${i})">`;}
-function checkLine(i){
-  const l=DATA.lines[i],v=DRAFT[l.key],card=document.getElementById('c'+i),m=document.getElementById('m'+i);if(!card||!m)return true;
-  if(!(v>0)){card.className='card';m.textContent='';m.className='msg';return true;}
-  if(v>l.left+1e-9){card.className='card bad';m.className='msg er';m.textContent='Baaki sirf '+fmt(l.left)+' '+l.unit+' hai — number check karo.';return false;}
-  card.className='card has';m.className='msg ok';m.textContent=(v>=l.left-1e-9)?'✅ Ye poora ho gaya':'';return true;
-}
-function onNum(i,val){const l=DATA.lines[i];const v=parseFloat(String(val).replace(',','.'));if(v>0)DRAFT[l.key]=v;else delete DRAFT[l.key];saveDraft();checkLine(i);refreshRow(i);refreshBar();}
-function allDone(i){const e=document.getElementById('n'+i);if(!e)return;e.value=DATA.lines[i].left;onNum(i,e.value);}
-function setFlag(f){FLAG=(FLAG===f)?'':f;saveDraft();const keep=window.scrollY;render();window.scrollTo(0,keep);}
-function allValid(){return DATA.lines.every((l,i)=>!(DRAFT[l.key]>l.left+1e-9));}
 function refreshBar(){
   const n=touched().size,b=document.getElementById('send'),c=document.getElementById('cnt');
-  if(c)c.innerHTML='<b>'+n+'</b> / '+DATA.lines.filter(l=>l.left>0).length+' bataye';
-  if(b){b.disabled=!(n||FLAG)||!allValid()||BUSY;b.textContent=BUSY?'Bhej rahe hain…':('Bhejo'+(n?' ('+n+' design)':''));}
+  if(c)c.innerHTML='<b>'+n+'</b> / '+DATA.lines.filter(l=>l.left>0).length+' updated';
+  if(b){b.disabled=!n||BUSY;b.textContent=BUSY?'Sending…':('Send'+(n?' ('+n+(n>1?' designs':' design')+')':''));}
 }
 async function send(){
   if(BUSY)return;
-  if(!allValid()){toast('Kisi design ka number baaki se zyada hai — laal box check karo.');return;}
-  const items=[...touched()].map(k=>{const it={key:k};if(k in DRAFT)it.n=DRAFT[k];if(k in PIPE)it.pipe=PIPE[k];return it;});
-  if(!items.length&&!FLAG){toast('Kisi design ka number likho ya pipe batao.');return;}
+  const items=[...touched()].map(k=>{const it={key:k};if(k in DRAFT)it.n=DRAFT[k];if(k in PIPE)it.pipe=PIPE[k];if(k in ETA)it.days=ETA[k];return it;});
+  if(!items.length){toast('Update at least one design first.');return;}
   if(!SID){SID=newSid();saveDraft();}
   BUSY=true;refreshBar();
   try{
-    const r=await api('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:T,sid:SID,items,flag:FLAG||undefined})});
-    if(r.s===200&&r.j&&r.j.ok){SENT=items.length;DRAFT={};PIPE={};FLAG='';SID='';saveDraft();BUSY=false;if(r.j.duplicate){await load();toast('Ye update pehle hi mil chuka tha. Naya ho to dobara bharo.');return;}done();return;}
+    const r=await api('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:T,sid:SID,items})});
+    if(r.s===200&&r.j&&r.j.ok){SENT=items.length;DRAFT={};PIPE={};ETA={};SID='';saveDraft();BUSY=false;if(r.j.duplicate){await load();toast('This update was already received. If something is new, enter it again.');return;}done();return;}
     BUSY=false;
-    if(r.j&&r.j.error==='too_much'){toast('Kuch number baaki se zyada the. Screen naya kar rahe hain.');SID='';saveDraft();await load();return;}
-    if(r.j&&r.j.error==='link_off'){document.getElementById('app').innerHTML=center('🚫','Ye link band hai','Siddhi Bangles se naya link maango.');return;}
-    SID='';saveDraft();refreshBar();toast('Nahi gaya. Dobara dabao.');
-  }catch(e){BUSY=false;refreshBar();toast('Net nahi hai. Aapke number save hain — net aane par dobara "Bhejo" dabao.');}
+    if(r.j&&r.j.error==='too_much'){toast('The list has changed. Refreshing now.');DRAFT={};SID='';saveDraft();await load();return;}
+    if(r.j&&r.j.error==='link_off'){document.getElementById('app').innerHTML=center('🚫','This link is switched off','Ask Siddhi Bangles for a new link.');return;}
+    SID='';saveDraft();refreshBar();toast('Not sent. Tap again.');
+  }catch(e){BUSY=false;refreshBar();toast('No internet. Your entries are saved. Tap Send again when online.');}
 }
-function done(){document.getElementById('app').innerHTML=`<div class="head"><div class="s">Siddhi Bangles</div><div class="hi">Shukriya ${esc(firstName(DATA.name))} ji 🙏</div></div>`+center('✅','Update mil gaya!',(SENT?SENT+' design ka update bheja.<br>':'')+'Jo design poora bataya, wo list se hat jayega.<br><br>📌 Ye link pin karke rakho — har baar yahi link kaam karega.','<button class="btn2" onclick="load()">Dobara bharo</button>');}
+function done(){document.getElementById('app').innerHTML=`<div class="head"><div class="s">Siddhi Bangles</div><div class="hi">Thank you ${esc(firstName(DATA.name))} ji 🙏</div></div>`+center('✅','Update received!',(SENT?SENT+(SENT>1?' designs':' design')+' updated.<br>':'')+'Ready designs will be removed from the list.<br><br>📌 Pin this link. Use the same link every time.','<button class="btn2" onclick="load()">Update again</button>');}
 loadDraft();load();
 </script>
 </body>

@@ -15,7 +15,7 @@
  *
  * Endpoints:
  *   GET  /work?t=TOKEN               → that karigar's open lines
- *   POST /submit  {t, sid, items:[{key,n}], flag?}  → queue numbers for the owner to review
+ *   POST /submit  {t, sid, items:[{key,n?,pipe?,days?}]}  → ready (n) for review, pipe request, delivery days
  *
  * env: FB_URL (e.g. https://xxx.firebaseio.com), ALLOWED_ORIGIN (the karigar page's origin, or *)
  */
@@ -50,13 +50,18 @@ export default {
         const [work,pend]=await Promise.all([fb('karigarWork/'+t),fb('karigarUpdates/'+t)]);
         const pendBy={};
         Object.values(pend||{}).forEach(u=>{if(u&&u.key)pendBy[u.key]=(pendBy[u.key]||0)+(Number(u.n)||0);});
-        const lines=((work&&work.lines)||[]).map(l=>{
+        const sentAt={};Object.values(pend||{}).forEach(u=>{if(u&&u.key&&u.n)sentAt[u.key]=Math.max(sentAt[u.key]||0,Number(u.at)||0);});
+        const all=((work&&work.lines)||[]).map(l=>{
           const done=Number(l.done)||0,total=Number(l.total)||0,pending=pendBy[l.key]||0;
           const p=(pend||{})[pipeId(l.key)];
-          return {key:l.key,code:l.code,v:l.v||'',name:l.name,img:l.img||'',unit:l.unit,pipe:(p&&p.at)||0,total,done,pending,left:Math.max(0,round(total-done-pending)),seq:Number(l.seq)||0,due:/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(l.due||'')?l.due:''};
-        }).filter(l=>l.left>0);   // a design he has fully reported leaves his link at once
+          const e=(pend||{})[etaId(l.key)];
+          return {eta:e&&e.date?{date:e.date,days:e.days}:null,key:l.key,code:l.code,v:l.v||'',name:l.name,img:l.img||'',unit:l.unit,pipe:(p&&p.at)||0,total,done,pending,left:Math.max(0,round(total-done-pending)),seq:Number(l.seq)||0,due:/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(l.due||'')?l.due:''};
+        });
+        const lines=all.filter(l=>l.left>0);   // a design he has fully reported leaves his work list at once
+        // ...but stays under "My updates" until the owner ticks it received (the app then stops publishing it)
+        const ready=((work&&work.lines)||[]).filter((l,i)=>!(all[i].left>0)).map(l=>({key:l.key,code:l.code,v:l.v||'',name:l.name,img:l.img||'',unit:l.unit,qty:Number(l.total)||0,at:Math.max(sentAt[l.key]||0,Number(l.ra)||0)}));
         fb('karigarLinks/'+t,{method:'PATCH',body:JSON.stringify({lastSeen:Date.now()})}).catch(()=>{});
-        return out({name:(work&&work.name)||link.vendor||'',updatedAt:(work&&work.updatedAt)||0,lines});
+        return out({name:(work&&work.name)||link.vendor||'',updatedAt:(work&&work.updatedAt)||0,lines,ready});
       }
       if(req.method==='POST'&&url.pathname==='/submit'){
         const raw=await req.text();
@@ -92,7 +97,16 @@ export default {
             if(!it.pipe){if(pendObj[id])patch[id]=null;}
             else if(!pendObj[id])patch[id]={type:'pipe',key,at:now,via:'link'};
           }
-          if(hasPipe&&it.n==null)continue;
+          const hasDays=it.days!=null;
+          if(hasDays){ // delivery promise: one entry per design, newest answer wins
+            const d=Number(it.days);
+            if(!Number.isInteger(d)||d<1||d>365)return out({error:'bad_days',key},400);
+            const id=etaId(key),old=pendObj[id];
+            const date=new Date(now+19800000+d*86400000).toISOString().slice(0,10);   // India date
+            const moved=old&&old.date&&old.date!==date;
+            patch[id]={type:'eta',key,days:d,date,at:now,via:'link',prev:moved?old.date:(old&&old.prev)||'',changes:((old&&old.changes)||0)+(moved?1:0)};
+          }
+          if((hasPipe||hasDays)&&it.n==null)continue;
           if(!isFinite(n)||n<=0)return out({error:'bad_number',key},400);
           const l=lineBy[key];
           const left=round((Number(l.total)||0)-(Number(l.done)||0)-(pendBy[key]||0));
@@ -111,5 +125,6 @@ export default {
     }
   }
 };
+function etaId(key){return 'eta_'+String(key).replace(/[^A-Za-z0-9_-]/g,'-');}
 function pipeId(key){return 'pipe_'+String(key).replace(/[^A-Za-z0-9_-]/g,'-');}
 function round(x){return Math.round(x*100)/100;}
