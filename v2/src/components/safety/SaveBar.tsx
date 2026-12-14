@@ -55,7 +55,8 @@ export default function SaveBar() {
   // reminderTick forces a re-read after Download/Snooze; reading storage is cheap.
   const reminder = isOwner && loaded && reminderTick >= 0 ? backupReminderDue(now) : null;
 
-  const btn = 'text-xs px-2.5 py-1.5 rounded-md border border-black/15 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white';
+  const btn = 'text-[11px] px-2.5 py-1 rounded-md border border-white/20 bg-white/10 text-white hover:bg-white/20 disabled:opacity-35';
+  const plain = 'text-xs px-2.5 py-1.5 rounded-md border border-black/15 bg-white hover:bg-black/5';
   const dot = state.saveState === 'saved' ? 'bg-green-600' : state.saveState === 'pending' ? 'bg-amber-500' : 'bg-red-600';
 
   function doBackup() {
@@ -75,13 +76,13 @@ export default function SaveBar() {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border-b border-black/10">
-        <span className="flex items-center gap-1.5 text-xs text-[#1a1916]/70 mr-1"><span className={`w-2.5 h-2.5 rounded-full ${dot}`} />{savedText(state, now)}</span>
+      <div className="no-print sticky top-0 z-30 flex items-center gap-2 px-4 py-1.5 bg-gradient-to-r from-[#1a1750] to-[#2d2680] overflow-x-auto md:flex-wrap [&>*]:shrink-0 [&>button]:whitespace-nowrap">
+        <span className="flex items-center gap-1.5 text-[11px] text-[#AFA9EC] mr-1"><span className={`w-2.5 h-2.5 rounded-full ${dot}`} />{savedText(state, now)}</span>
         {canEdit && (
           <>
             <button className={btn} disabled={state.undoCount === 0} onClick={undo} title="Undo (Ctrl+Z)">↶ Undo</button>
             <button className={btn} disabled={state.redoCount === 0} onClick={redo} title="Redo (Ctrl+Y)">↷ Redo</button>
-            <button className={`${btn} !bg-[#534AB7] !text-white !border-[#534AB7]`} onClick={async () => { if (await saveNow()) showToast('Saved to the cloud', 'success'); }} title="Save now (Ctrl+S)">💾 Save now</button>
+            <button className={`${btn} !bg-[#534AB7] !border-[#534AB7]`} onClick={async () => { if (await saveNow()) showToast('Saved to the cloud', 'success'); }} title="Save now (Ctrl+S)">💾 Save now</button>
           </>
         )}
         <span className="flex-1" />
@@ -102,7 +103,7 @@ export default function SaveBar() {
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-amber-50 border-b border-amber-300 text-sm">
           <span>⚠️ <b>{reminder.lastTs ? `It has been ${Math.floor((now - reminder.lastTs) / 864e5)} days since you saved a backup file to your computer.` : 'You have not saved a backup file to this computer yet.'}</b></span>
           <button className="text-xs px-2.5 py-1.5 rounded-md bg-[#534AB7] text-white" onClick={doBackup}>Download backup now</button>
-          <button className={btn} onClick={() => { snoozeBackupReminder(); setReminderTick(t => t + 1); }}>Remind me tomorrow</button>
+          <button className={plain} onClick={() => { snoozeBackupReminder(); setReminderTick(t => t + 1); }}>Remind me tomorrow</button>
         </div>
       )}
 

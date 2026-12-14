@@ -211,7 +211,7 @@ export default function Library() {
     <div className="p-6 max-w-6xl mx-auto">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 mb-5 flex-wrap">
-        <button onClick={goRoot} className="text-sm font-semibold text-[#534AB7] bg-[#534AB7]/15 border border-[#534AB7]/40 rounded-lg px-3 py-1.5">🖼️ Library</button>
+        <button onClick={goRoot} className="text-base font-bold text-[#534AB7]">🖼️ Image Library</button>
         {segment && (
           <>
             <span className="text-[#1a1916]/30">›</span>
@@ -229,7 +229,7 @@ export default function Library() {
       </div>
 
       {!segment && (
-        <div className="flex gap-2 flex-wrap mb-4">
+        <div className="flex gap-2 flex-wrap justify-end -mt-14 mb-4">
           <button onClick={() => setCoverage(true)} className="text-xs font-semibold bg-[#A32D2D] hover:bg-[#8a2525] text-white rounded-lg px-3 py-2">📷 What still needs a photo?</button>
           {canEdit && <button onClick={() => setAssigning(true)} className="text-xs font-semibold bg-[#534AB7] hover:bg-[#453d9e] text-white rounded-lg px-3 py-2">📸 Upload &amp; Assign</button>}
         </div>

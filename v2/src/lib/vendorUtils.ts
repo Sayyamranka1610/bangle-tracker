@@ -61,9 +61,9 @@ export function isVoFullyReceived(vo: VendorOrder): boolean {
   return p.total > 0 && p.received === p.total;
 }
 
-/** Finished = marked Delivered, or every row already received. */
+/** Finished = marked Delivered, the current app's rule (vendorOrderAlert). Receiving every row does not count on its own. */
 export function isVoDone(vo: VendorOrder): boolean {
-  return vo.status === 'delivered' || isVoFullyReceived(vo);
+  return vo.status === 'delivered';
 }
 
 // ─── Status alert (mirrors Phase 1 vendorOrderAlert, plus Phase 2's due-date warnings) ─

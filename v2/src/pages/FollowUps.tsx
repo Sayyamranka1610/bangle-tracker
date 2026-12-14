@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import type { AppData } from '../types';
 import { buildAuditLog } from '../lib/auditUtils';
+import { fmtDate } from '../lib/dateText';
 import {
   computeFollowUps, groupByVendor, severityOf, lastLogFor, submitFollowUpResponse,
   SEV_COLORS, type FollowUpItem, type FuReason, type FuSeverity,
@@ -21,13 +22,8 @@ const SEV_CHIPS: { key: SevFilter; label: string }[] = [
   { key: 'ok',   label: '🟡 Recent' },
 ];
 
-function fmtDate(d: string): string {
-  const dt = new Date(`${d}T00:00:00`);
-  if (isNaN(dt.getTime())) return d;
-  return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
-
-export default function FollowUps() {
+// Opens as a pop-up from the header, as in the current app (onClose given), or as its own page.
+export default function FollowUps({ onClose }: { onClose?: () => void } = {}) {
   const { state, showToast, saveAppData } = useApp();
   const { data, session, hasLock } = state;
   const navigate = useNavigate();
@@ -68,6 +64,7 @@ export default function FollowUps() {
   }
 
   function goToTarget(it: FollowUpItem) {
+    onClose?.();
     if (it.kind === 'co' && it.orderId) {
       navigate(`/orders?focus=${it.orderId}`);
     } else if (it.kind === 'vo' && it.voId) {
@@ -104,9 +101,9 @@ export default function FollowUps() {
   const totalCount = items.length;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
+    <div className={onClose ? 'p-5' : 'p-6 max-w-4xl mx-auto'}>
       <div className="flex items-center justify-between mb-1">
-        <h1 className="text-xl font-bold text-[#1a1916]">💬 Kya Bola?</h1>
+        <h1 className="text-xl font-bold text-[#1a1916]">🔔 Aaj ke Follow-ups</h1>
         <span className="text-xs text-[#1a1916]/60">{totalCount} pending follow-up{totalCount === 1 ? '' : 's'}</span>
       </div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
@@ -190,11 +187,9 @@ export default function FollowUps() {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-sm font-semibold text-[#1a1916]">{it.title}</span>
-                              {g.isVendor && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/[0.06] text-[#1a1916]/70">
-                                  {it.rule.icon} {it.rule.label}
-                                </span>
-                              )}
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/[0.06] text-[#1a1916]/70">
+                                {it.rule.icon} {it.rule.label}
+                              </span>
                               {it.isBrokenPromise && (
                                 <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-[#FCEBEB] text-[#A32D2D] border border-[#F09595]">
                                   ⚠️ Maal promise kiya{it.promisedDate ? ` (${fmtDate(it.promisedDate)})` : ''}, diya nahi
@@ -245,6 +240,12 @@ export default function FollowUps() {
           );
         })}
       </div>
+
+      {onClose && (
+        <div className="mt-4 flex justify-end">
+          <button onClick={onClose} className="text-sm font-semibold bg-[#534AB7] text-white rounded-lg px-4 py-2">Band karo</button>
+        </div>
+      )}
 
       {responseItem && (
         <FollowUpResponseModal

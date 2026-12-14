@@ -2,56 +2,121 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import type { Order } from '../types';
-import {
-  computeKpis,
-  computeClientLeaderboard,
-  computeDesignPopularity,
-  computeBangleTypeBreakdown,
-  computePriorityBreakdown,
-  type ClientRow,
-  type DesignPopularityRow,
-  type BreakdownItem,
-} from '../lib/analyticsUtils';
-import { computeProductionPipeline, computeAllStagesRows, CO_STAGE_DEFS, type CoStageKey } from '../lib/coStageUtils';
+import { orderStatus, orderPct, computeProductionPipeline, computeAllStagesRows, CO_STAGE_DEFS, type CoStageKey } from '../lib/coStageUtils';
+import { designTotalQty } from '../lib/designUtils';
 import { analyticsRows, exportAnalyticsCSV, quantityBySize } from '../lib/analyticsRows';
 import Drilldown, { type Drill } from '../components/analytics/Drilldown';
 import { computeTurnaroundRows, taAvg, taMedian, taFmt, taGroup, TURNAROUND_TRACKING_SINCE, type TaGroup, type TurnaroundRow } from '../lib/turnaroundUtils';
 
 // ─── Shared sub-components ────────────────────────────────────────────────────
 
-function Card({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function Card({ title, subtitle, half, children }: { title: string; subtitle?: string; half?: boolean; children: React.ReactNode }) {
   return (
-    <div className="bg-white border border-black/10 rounded-xl p-5">
-      <h2 className="text-sm font-semibold text-[#1a1916]/70 uppercase tracking-wider">{title}</h2>
-      {subtitle && <p className="text-xs text-[#1a1916]/55 mt-1 mb-4">{subtitle}</p>}
-      {!subtitle && <div className="mb-4" />}
+    <div className={half ? 'chart-card' : 'chart-card full'}>
+      <div className="chart-title">{title}</div>
+      {subtitle && <div className="chart-sub">{subtitle}</div>}
+      {!subtitle && <div style={{ marginBottom: 10 }} />}
       {children}
     </div>
   );
 }
 
-// ─── KPI cards (mirrors Phase 1's "Key metrics") ──────────────────────────────
+// ─── Key metrics ─────────────────────────────────────────────────────────────
 
-function KpiCards({ orders }: { orders: Order[] }) {
-  const kpi = useMemo(() => computeKpis(orders), [orders]);
-  const cards = [
-    { label: 'Total Orders',   value: kpi.totalOrders,      sub: 'incl. archived' },
-    { label: 'Total Designs',  value: kpi.totalDesigns,     sub: 'in production' },
-    { label: 'Pieces Ordered', value: kpi.totalPieces.toLocaleString(), sub: 'total quantity' },
-    { label: 'Avg. Completion', value: `${kpi.avgCompletionPct}%`, sub: 'across all orders' },
-    { label: 'Pending',        value: kpi.pendingOrders,    sub: 'not yet dispatched' },
-    { label: 'Completed',      value: kpi.completedOrders,  sub: 'fully dispatched' },
+function KeyMetrics({ orders }: { orders: Order[] }) {
+  const done = orders.filter(o => orderStatus(o) === 'done').length;
+  const designs = orders.reduce((a, o) => a + (o.designs?.length ?? 0), 0);
+  const avg = Math.round(orders.reduce((a, o) => a + orderPct(o), 0) / (orders.length || 1));
+  const tiles: [string, string | number, string?][] = [
+    ['Total orders', orders.length],
+    ['Designs in production', designs],
+    ['Avg. completion', `${avg}%`],
+    ['Overdue orders', 0, '#A32D2D'],
+    ['Completed orders', done, '#0F6E56'],
   ];
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-      {cards.map(c => (
-        <div key={c.label} className="bg-white border border-black/10 rounded-xl p-4">
-          <p className="text-2xl font-bold text-[#1a1916]">{c.value}</p>
-          <p className="text-xs font-medium text-[#1a1916]/80 mt-0.5">{c.label}</p>
-          <p className="text-xs text-[#1a1916]/40 mt-0.5">{c.sub}</p>
+    <Card title="Key metrics">
+      <div className="metric-grid">
+        {tiles.map(([label, value, color]) => (
+          <div key={label} className="metric-box"><div className="metric-val" style={{ color }}>{value}</div><div className="metric-lbl">{label}</div></div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// ─── Pies and bars ───────────────────────────────────────────────────────────
+
+function Pie({ items }: { items: [string, number, string][] }) {
+  const total = items.reduce((a, [, v]) => a + v, 0);
+  let cum = 0;
+  const point = (share: number) => {
+    const a = share * 2 * Math.PI - Math.PI / 2;
+    return `${(60 + 54 * Math.cos(a)).toFixed(1)},${(60 + 54 * Math.sin(a)).toFixed(1)}`;
+  };
+  return (
+    <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
+      <svg width="120" height="120" viewBox="0 0 120 120">
+        {items.map(([label, v, color]) => {
+          if (!v || !total) return null;
+          const share = v / total, from = cum;
+          cum += share;
+          if (share >= 0.9999) return <circle key={label} cx="60" cy="60" r="54" fill={color} />;
+          return <path key={label} d={`M60,60 L${point(from)} A54,54 0 ${share > 0.5 ? 1 : 0},1 ${point(cum)} Z`} fill={color} />;
+        })}
+        <circle cx="60" cy="60" r="28" fill="#fff" />
+      </svg>
+      <div className="pie-legend">
+        {items.map(([label, v, color]) => (
+          <div key={label} className="pie-leg-item"><div className="pie-leg-dot" style={{ background: color }} />{label}: <strong>{v}</strong></div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Bars({ entries, color, labelWidth }: { entries: [string, number][]; color: string; labelWidth?: number }) {
+  const max = Math.max(...entries.map(e => e[1]), 1);
+  return (
+    <div className="bar-chart">
+      {entries.map(([label, v]) => (
+        <div key={label} className="bar-row">
+          <span className="bar-label" title={label} style={labelWidth ? { width: labelWidth } : undefined}>{label}</span>
+          <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.round(v / max * 100)}%`, background: color }}><span className="bar-val">{v.toLocaleString()}</span></div></div>
         </div>
       ))}
     </div>
+  );
+}
+
+function Splits({ orders }: { orders: Order[] }) {
+  const data = useApp().state.data;
+  const rows = useMemo(() => analyticsRows(data, orders), [data, orders]);
+  const done = orders.filter(o => orderStatus(o) === 'done').length;
+  const prio = (p: string) => orders.filter(o => o.priority === p).length;
+  const top = (entries: [string, number][]) => entries.sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const byClient: Record<string, number> = {};
+  orders.forEach(o => { byClient[o.client] = (byClient[o.client] ?? 0) + 1; });
+  const byCode: Record<string, number> = {};
+  orders.forEach(o => (o.designs ?? []).forEach(d => { byCode[d.code || '?'] = (byCode[d.code || '?'] ?? 0) + designTotalQty(d); }));
+  return (
+    <>
+      <Card half title="Order status" subtitle="Distribution by health">
+        <Pie items={[['On track', orders.length - done, '#1D9E75'], ['Due soon', 0, '#EF9F27'], ['Overdue', 0, '#E24B4A'], ['Completed', done, '#888780']]} />
+      </Card>
+      <Card half title="Priority split" subtitle="Orders by priority">
+        <Pie items={[['Normal', prio('normal'), '#378ADD'], ['Urgent', prio('urgent'), '#EF9F27'], ['Critical', prio('critical'), '#E24B4A']]} />
+      </Card>
+      <Card half title="Orders by client" subtitle="Top 8 clients">
+        <Bars entries={top(Object.entries(byClient))} color="#534AB7" />
+      </Card>
+      <Card half title="Pieces by design code" subtitle="Total quantity">
+        <Bars entries={top(Object.entries(byCode))} color="#0F6E56" />
+      </Card>
+      <Card title="Quantity by size" subtitle="Total pieces across all orders">
+        <Bars entries={quantityBySize(rows)} color="#185FA5" labelWidth={48} />
+      </Card>
+    </>
   );
 }
 
@@ -305,14 +370,12 @@ function TurnaroundSection({ orders }: { orders: Order[] }) {
         )}
       </Card>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card title="Slowest Clients" subtitle="Top 8 by average total turnaround · click to see rows">
+      <Card half title="Slowest customers" subtitle="Average days order-to-dispatch · click to see rows">
           <TaBarList groups={byClient} barColor="#534AB7" onBarClick={k => toggleDrilldown('client', k)} activeKey={drilldown?.dim === 'client' ? drilldown.key : null} />
         </Card>
-        <Card title="Slowest Design Codes" subtitle="Top 8 by average total turnaround · click to see rows">
+      <Card half title="Slowest items" subtitle="By design code · click to see rows">
           <TaBarList groups={byCode} barColor="#0F6E56" onBarClick={k => toggleDrilldown('code', k)} activeKey={drilldown?.dim === 'code' ? drilldown.key : null} />
         </Card>
-      </div>
 
       <Card title="Vendor performance" subtitle="Average days per stage, slowest first · click a vendor to see affected orders">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -333,7 +396,7 @@ function TurnaroundSection({ orders }: { orders: Order[] }) {
         {drilldown && <TaDrilldownPanel rows={rows} dim={drilldown.dim} dimKey={drilldown.key} onClose={() => setDrilldown(null)} />}
       </Card>
 
-      <Card title="Monthly Trend" subtitle="Average total days per dispatch month">
+      <Card title="Trend over time" subtitle="Average total days per dispatch month">
         {monthKeys.length <= 1 ? (
           <p className="text-xs text-[#1a1916]/40 text-center py-3">Need at least 2 months of dispatched orders to show a trend.</p>
         ) : (
@@ -406,222 +469,36 @@ function DesignCodeLookup({ orders }: { orders: Order[] }) {
   );
 }
 
-// ─── Client leaderboard ───────────────────────────────────────────────────────
-
-function ClientLeaderboard({ orders }: { orders: Order[] }) {
-  const rows = useMemo(() => computeClientLeaderboard(orders), [orders]);
-  const maxOrders = rows[0]?.orderCount ?? 1;
-
-  if (!rows.length) return <p className="text-[#1a1916]/40 text-sm">No client data yet.</p>;
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-xs text-[#1a1916]/55 border-b border-black/10">
-            <th className="text-left py-2 pr-4 font-normal">Client</th>
-            <th className="text-center px-3 font-normal">Orders</th>
-            <th className="text-center px-3 font-normal">Pieces</th>
-            <th className="text-center px-3 font-normal">Pending</th>
-            <th className="text-center px-3 font-normal">Done</th>
-            <th className="text-left pl-4 font-normal">Activity</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-black/[0.07]">
-          {rows.map((r: ClientRow) => (
-            <tr key={r.client} className="hover:bg-black/5 transition-colors">
-              <td className="py-2.5 pr-4 text-[#1a1916] font-medium">{r.client}</td>
-              <td className="text-center px-3 text-[#1a1916]/85">{r.orderCount}</td>
-              <td className="text-center px-3 text-[#1a1916]/85">{r.totalPieces.toLocaleString()}</td>
-              <td className="text-center px-3">
-                {r.pending > 0 && <span className="text-red-700">{r.pending}</span>}
-              </td>
-              <td className="text-center px-3">
-                {r.done > 0 && <span className="text-indigo-700">{r.done}</span>}
-              </td>
-              <td className="pl-4 w-28">
-                <div className="w-full h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#534AB7] rounded-full"
-                    style={{ width: `${Math.round((r.orderCount / maxOrders) * 100)}%` }}
-                  />
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ─── Design popularity ────────────────────────────────────────────────────────
-
-function DesignPopularity({ orders }: { orders: Order[] }) {
-  const rows = useMemo(() => computeDesignPopularity(orders), [orders]);
-  const maxTimes = rows[0]?.timesOrdered ?? 1;
-
-  if (!rows.length) return <p className="text-[#1a1916]/40 text-sm">No design data yet.</p>;
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-xs text-[#1a1916]/55 border-b border-black/10">
-            <th className="text-left py-2 pr-4 font-normal">Design Code</th>
-            <th className="text-left pr-4 font-normal">Name</th>
-            <th className="text-center px-3 font-normal">Orders</th>
-            <th className="text-center px-3 font-normal">Total Pcs</th>
-            <th className="text-center px-3 font-normal">Avg / Order</th>
-            <th className="text-center px-3 font-normal">Clients</th>
-            <th className="pl-4 font-normal text-left">Popularity</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-black/[0.07]">
-          {rows.map((r: DesignPopularityRow) => (
-            <tr key={r.code} className="hover:bg-black/5 transition-colors">
-              <td className="py-2.5 pr-4 font-mono text-[#534AB7] text-xs">{r.code}</td>
-              <td className="pr-4 text-[#1a1916]/85 max-w-[150px] truncate">{r.name !== r.code ? r.name : '—'}</td>
-              <td className="text-center px-3 text-[#1a1916] font-semibold">{r.timesOrdered}</td>
-              <td className="text-center px-3 text-[#1a1916]/85">{r.totalPieces.toLocaleString()}</td>
-              <td className="text-center px-3 text-[#1a1916]/70">{r.avgPieces}</td>
-              <td className="text-center px-3 text-[#1a1916]/70">{r.clients.length}</td>
-              <td className="pl-4 w-32">
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#534AB7] rounded-full"
-                      style={{ width: `${Math.round((r.timesOrdered / maxTimes) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ─── Breakdown bars ───────────────────────────────────────────────────────────
-
-function BreakdownBars({ items, emptyText }: { items: BreakdownItem[]; emptyText: string }) {
-  if (!items.length) return <p className="text-[#1a1916]/40 text-sm">{emptyText}</p>;
-  return (
-    <div className="space-y-3">
-      {items.map(item => (
-        <div key={item.label} className="flex items-center gap-3">
-          <span className="text-sm text-[#1a1916]/80 w-20 flex-shrink-0">{item.label}</span>
-          <div className="flex-1 h-2 bg-black/[0.06] rounded-full overflow-hidden">
-            <div className={`h-full rounded-full ${item.color}`} style={{ width: `${item.pct}%` }} />
-          </div>
-          <span className="text-xs text-[#1a1916]/60 w-16 text-right flex-shrink-0">
-            {item.count} ({item.pct}%)
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ─── Quantity by size ─────────────────────────────────────────────────────────
-
-function SizeBars({ orders }: { orders: Order[] }) {
-  const data = useApp().state.data;
-  const sizes = useMemo(() => quantityBySize(analyticsRows(data, orders)), [data, orders]);
-  const max = sizes[0]?.[1] ?? 1;
-  if (!sizes.length) return <p className="text-[#1a1916]/40 text-sm">No quantities yet.</p>;
-  return (
-    <div className="space-y-2">
-      {sizes.map(([size, qty]) => (
-        <div key={size} className="flex items-center gap-3">
-          <span className="text-xs text-[#1a1916]/70 w-12 flex-shrink-0">{size}</span>
-          <div className="flex-1 h-5 bg-black/[0.06] rounded overflow-hidden">
-            <div className="h-full bg-[#185FA5]" style={{ width: `${Math.round((qty / max) * 100)}%` }} />
-          </div>
-          <span className="text-xs font-semibold w-20 text-right flex-shrink-0">{qty.toLocaleString()}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function Analytics() {
   const { state } = useApp();
   const orders: Order[] = useMemo(() => state.data.orders ?? [], [state.data.orders]);
 
-  const bangleBreakdown = useMemo(() => computeBangleTypeBreakdown(orders), [orders]);
-  const priorityBreakdown = useMemo(() => computePriorityBreakdown(orders), [orders]);
-
   if (orders.length === 0) {
-    return (
-      <div className="p-6 max-w-5xl mx-auto">
-        <h1 className="text-2xl font-bold text-[#1a1916] mb-2">Analytics</h1>
-        <p className="text-[#1a1916]/40">No orders yet. Create some orders first to see analytics.</p>
-      </div>
-    );
+    return <div className="p1 p-6"><div className="empty-state">No orders to analyse yet.</div></div>;
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-[#1a1916]">Analytics</h1>
-          <p className="text-sm text-[#1a1916]/55 mt-0.5">Live insights from your production data — includes archived orders</p>
-        </div>
-        <div className="flex gap-2 no-print">
-          <button onClick={() => exportAnalyticsCSV(state.data, orders)} className="px-3 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold">📥 Export Analytics CSV</button>
-          <button onClick={() => window.print()} className="px-3 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold">🖨️ Print</button>
-        </div>
+    <div className="p1 p-6">
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 10 }}>
+        <button onClick={() => exportAnalyticsCSV(state.data, orders)} style={{ fontSize: 12 }}>📥 Export Analytics CSV</button>
+        <button onClick={() => window.print()} style={{ fontSize: 12 }}>🖨️ Print</button>
       </div>
-
-      {/* KPI row */}
-      <KpiCards orders={orders} />
-
-      {/* Turnaround Time — order creation to dispatch, by stage/vendor/client/code */}
-      <TurnaroundSection orders={orders} />
-
-      {/* Production Pipeline — real pipe/karigar/plating/packing/dispatched tracker */}
-      <Card title="Production Pipeline" subtitle="Where every design code actually is right now, across all orders">
-        <ProductionPipeline orders={orders} />
-      </Card>
-
-      {/* All stages full view */}
-      <Card title="All Stages — Full View" subtitle="Every design row organised by current stage">
-        <AllStagesView orders={orders} />
-      </Card>
-
-      <Card title="Quantity by Size" subtitle="Total pieces across all orders">
-        <SizeBars orders={orders} />
-      </Card>
-
-      {/* Client leaderboard */}
-      <Card title="Client Leaderboard">
-        <ClientLeaderboard orders={orders} />
-      </Card>
-
-      {/* Design popularity */}
-      <Card title="Design Popularity — Most Ordered Items" subtitle="Ranked by how many times each design code has been ordered across all clients">
-        <DesignPopularity orders={orders} />
-      </Card>
-
-      {/* Breakdowns row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card title="Bangle Type Breakdown">
-          <BreakdownBars items={bangleBreakdown} emptyText="No orders yet." />
+      <div className="analytics-grid">
+        <KeyMetrics orders={orders} />
+        <TurnaroundSection orders={orders} />
+        <Card title="Production Pipeline" subtitle="Where every design code actually is right now, across all orders">
+          <ProductionPipeline orders={orders} />
         </Card>
-        <Card title="Priority Breakdown">
-          <BreakdownBars items={priorityBreakdown} emptyText="No orders yet." />
+        <Splits orders={orders} />
+        <Card title="All stages — full view" subtitle="Every design row organised by current stage · click any to open its order">
+          <AllStagesView orders={orders} />
+        </Card>
+        <Card title="Design code lookup" subtitle="Search any design code across all orders">
+          <DesignCodeLookup orders={orders} />
         </Card>
       </div>
-
-      {/* Design code lookup */}
-      <Card title="Design Code Lookup" subtitle="Search any design code across all orders">
-        <DesignCodeLookup orders={orders} />
-      </Card>
     </div>
   );
 }

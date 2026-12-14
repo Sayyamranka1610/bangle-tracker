@@ -1,19 +1,19 @@
 import { orderStatus } from '../lib/coStageUtils';
 import { useState, useMemo } from 'react';
 import { useApp } from '../store/AppContext';
-import type { Order, DesignStage } from '../types';
+import type { Order } from '../types';
 import { buildCodeMap } from '../lib/designUtils';
-import DesignGroupCard from '../components/designs/DesignGroupCard';
+import DesignBlock from '../components/designs/DesignBlock';
 
 export default function Designs() {
-  const { state, showToast, saveAppData } = useApp();
-  const { data, session, hasLock } = state;
+  const { state } = useApp();
+  const { data } = state;
 
   const orders: Order[] = useMemo(() => data.orders ?? [], [data.orders]);
-  const canEdit = !!session && hasLock;
 
   const [search, setSearch] = useState('');
-  const [saving, setSaving] = useState(false);
+  // Drawn in steps: all of them at once is too heavy for a phone.
+  const [shown, setShown] = useState(60);
   // The current app's filter bar (shown on Design view).
   const [filters, setFilters] = useState({ client: '', name: '', code: '', status: '' });
 
@@ -52,72 +52,16 @@ export default function Designs() {
     return result.sort(([a], [b]) => a.localeCompare(b));
   }, [codeMap, search, filters]);
 
-  const totalDesigns = useMemo(() => {
-    let count = 0;
-    codeMap.forEach(entries => { count += entries.length; });
-    return count;
-  }, [codeMap]);
-
-  // ── Stage update ─────────────────────────────────────────────────────────────
-
-  async function handleStageUpdate(
-    orderIndex: number,
-    designIndex: number,
-    stageIndex: number,
-    patch: Partial<DesignStage>,
-  ) {
-    const nextOrders: Order[] = orders.map((o, oi) => {
-      if (oi !== orderIndex) return o;
-      return {
-        ...o,
-        designs: o.designs.map((d, di) => {
-          if (di !== designIndex) return d;
-          return {
-            ...d,
-            stages: d.stages.map((s, si) => si === stageIndex ? { ...s, ...patch } : s),
-          };
-        }),
-      };
-    });
-
-    setSaving(true);
-    try {
-      await saveAppData({ orders: nextOrders });
-      showToast('Stage updated', 'success');
-    } catch {
-      showToast('Failed to save — check your connection', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#1a1916]">Designs</h1>
-          <p className="text-sm text-[#1a1916]/55 mt-0.5">
-            {codeMap.size} unique code{codeMap.size !== 1 ? 's' : ''} · {totalDesigns} design{totalDesigns !== 1 ? 's' : ''} across all orders
-          </p>
-        </div>
-        {saving && (
-          <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>
-        )}
-        {!hasLock && !!session && (
-          <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">
-            Edit lock not held — read only
-          </span>
-        )}
-      </div>
-
+    <div className="p1 p-6">
       <div className="filter-bar no-print">
         {(['client', 'name', 'code'] as const).map(k => (
           <div key={k}>
             <label>{k === 'client' ? 'Client' : k === 'name' ? 'Design name' : 'Design code'}</label>
-            <select value={filters[k]} onChange={e => setFilters(f => ({ ...f, [k]: e.target.value }))} className="bg-white border rounded-md">
+            <select value={filters[k]} onChange={e => setFilters(f => ({ ...f, [k]: e.target.value }))} >
               <option value="">{k === 'client' ? 'All clients' : k === 'name' ? 'All designs' : 'All codes'}</option>
               {options[k].map(o => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -125,7 +69,7 @@ export default function Designs() {
         ))}
         <div>
           <label>Status</label>
-          <select value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))} className="bg-white border rounded-md">
+          <select value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))} >
             <option value="">All statuses</option>
             <option value="pending">Pending</option>
             <option value="done">Completed</option>
@@ -135,35 +79,19 @@ export default function Designs() {
           className="filter-clear">✕ Clear</button>
       </div>
 
-      {/* Search */}
-      <div className="mb-5">
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Search by design code, name, or client…"
-          className="w-full bg-white border border-black/10 rounded-lg px-4 py-2.5 text-[#1a1916] placeholder-black/35 focus:outline-none focus:border-[#534AB7] text-sm"
-        />
-      </div>
+      <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by design code, name, or client…" style={{ width: '100%', marginBottom: 12 }} />
 
-      {/* Design groups */}
       {filteredEntries.length === 0 ? (
-        <div className="text-center py-16 text-[#1a1916]/40">
-          {orders.length === 0
-            ? 'No orders yet. Create an order first, then add designs to it.'
-            : 'No designs match your search.'}
-        </div>
+        <div className="empty-state"><div>{orders.length === 0 ? 'No orders yet.' : 'No designs match filters.'}</div></div>
       ) : (
-        <div className="space-y-4">
-          {filteredEntries.map(([code, entries]) => (
-            <DesignGroupCard
-              key={code}
-              code={code}
-              entries={entries}
-              canEdit={canEdit}
-              onStageUpdate={handleStageUpdate}
-            />
-          ))}
-        </div>
+        <>
+          {filteredEntries.slice(0, shown).map(([code, entries]) => <DesignBlock key={code} code={code} entries={entries} />)}
+          {filteredEntries.length > shown && (
+            <div style={{ textAlign: 'center', padding: 12 }}>
+              <button onClick={() => setShown(n => n + 60)}>Show more designs ({filteredEntries.length - shown} left)</button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

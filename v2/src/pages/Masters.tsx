@@ -5,8 +5,9 @@ import { addMasterEntry, deleteMasterEntry, renameMasterEntry, setVendorTypeMast
 import { unitPieces } from '../lib/vendorWhoUtils';
 import { buildAuditLog } from '../lib/auditUtils';
 import FamiliesTab from '../components/masters/FamiliesTab';
+import Users from './Users';
 
-type Tab = 'clients' | 'vendors' | 'designs' | 'families' | 'units';
+type Tab = 'clients' | 'vendors' | 'designs' | 'families' | 'units' | 'users';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'clients', label: 'Clients',      icon: '👤' },
@@ -14,6 +15,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'designs', label: 'Design Names & Codes', icon: '🎨' },
   { id: 'families', label: 'Families',     icon: '🧩' },
   { id: 'units',   label: 'Units',        icon: '📏' },
+  { id: 'users',   label: 'Users',        icon: '👥' },
 ];
 
 const VENDOR_TYPE_OPTS: { value: VendorOrderType; label: string }[] = [
@@ -39,7 +41,7 @@ export default function Masters() {
       </div>
 
       <div className="flex gap-1 mb-5 bg-white border border-black/10 rounded-xl p-1 w-fit flex-wrap">
-        {TABS.map(t => (
+        {TABS.filter(t => t.id !== 'users' || session?.role === 'owner').map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
             className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
               tab === t.id ? 'bg-[#534AB7] text-white' : 'text-[#1a1916]/60 hover:text-[#1a1916]'
@@ -58,6 +60,7 @@ export default function Masters() {
         </div>
       )}
       {tab === 'families' && <FamiliesTab />}
+      {tab === 'users' && <Users />}
       {tab === 'units' && <MasterList label="Unit" listKey="units" data={data} canEdit={canEdit} saveAppData={saveAppData} showToast={showToast} auditUser={session?.username} showPieceCount />}
     </div>
   );

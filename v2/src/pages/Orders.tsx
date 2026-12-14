@@ -1,16 +1,14 @@
 import { setReceivedOnOrders, siblingQuestion, siblingsNotReceived, syncVendorReceived, type Stage } from '../lib/receivedSync';
 import UnitFixModal from '../components/orders/UnitFixModal';
 import { useState, useMemo, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import type { Order, AppData } from '../types';
-import { computeStats, renumberOrders } from '../lib/orderUtils';
+import { renumberOrders } from '../lib/orderUtils';
 import { orderStatus, resetProductionFields } from '../lib/coStageUtils';
 import { buildAuditLog } from '../lib/auditUtils';
 import { rebuildVocab } from '../lib/vocabUtils';
 import { uid } from '../lib/orderUtils';
-import StatCards from '../components/orders/StatCards';
-import ExportPrintMenus from '../components/orders/ExportPrintMenus';
 import OrderRow from '../components/orders/OrderRow';
 import OrderPrintModal from '../components/orders/OrderPrintModal';
 import SplitView from '../components/split/SplitView';
@@ -38,6 +36,20 @@ export default function Orders() {
   // Bulk unit fixer: an order id, null for all orders, undefined = closed.
   const [unitFix, setUnitFix] = useState<string | null | undefined>(undefined);
 
+  // The header's "+ New order" and the count cards live outside this page and arrive here as navigation state.
+  const location = useLocation();
+  const [handled, setHandled] = useState('');
+  const request = location.state as { newOrder?: boolean; filter?: string } | null;
+  if (request && handled !== location.key) {
+    setHandled(location.key);
+    if (request.newOrder) setModalOrder(null);
+    if (request.filter === 'archived') setViewMode('archived');
+    else if (request.filter) {
+      setViewMode('active');
+      setStatusFilter(request.filter === 'all' ? '' : (request.filter as 'pending' | 'done'));
+    }
+  }
+
   // ── Jump-to-order from Analytics turnaround drilldown (?focus=<orderId>) ─────
   // Mirrors Phase 1's goToOrderFromAnalytics: switch to the right view/client,
   // then auto-expand and scroll to that specific order card.
@@ -51,7 +63,6 @@ export default function Orders() {
   });
   const [focusApplied, setFocusApplied] = useState(false);
 
-  const stats  = useMemo(() => computeStats(allOrders), [allOrders]);
   const clients = useMemo(() => data.vocabulary?.clients ?? [], [data.vocabulary]);
   const dnames  = useMemo(() => data.vocabulary?.dnames  ?? [], [data.vocabulary]);
   const dcodes  = useMemo(() => data.vocabulary?.dcodes  ?? [], [data.vocabulary]);
@@ -289,27 +300,13 @@ export default function Orders() {
 
   return (
     <div className="p-6">
-      {/* Title row: whole-business export / print and new order */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <div className="text-[13px] font-bold text-[#534AB7]">📦 Customer Orders</div>
-        <div className="flex flex-wrap items-center gap-2">
+      {(saving || (!hasLock && !!session) || session?.viewOnly) && (
+        <div className="flex flex-wrap justify-end gap-2 mb-2">
           {saving && <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>}
           {!hasLock && !!session && <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">Edit lock not held</span>}
           {session?.viewOnly && <span className="text-xs text-[#1a1916]/40 bg-white px-3 py-1.5 rounded-lg">Read-only</span>}
-          <ExportPrintMenus data={data} />
-          {canEdit && (
-            <button onClick={() => setModalOrder(null)}
-              className="flex items-center gap-2 bg-[#534AB7] hover:bg-[#3C3489] text-white px-4 py-1.5 rounded-lg text-sm font-medium">+ New Order</button>
-          )}
         </div>
-      </div>
-
-      <StatCards stats={stats} activeFilter={viewMode === 'archived' ? 'archived' : (statusFilter || 'all')}
-        onFilter={f => {
-          if (f === 'archived') { setViewMode('archived'); return; }
-          setViewMode('active');
-          setStatusFilter(f === 'all' ? '' : (f as 'pending' | 'done'));
-        }} />
+      )}
 
       <div className="p1">
         {allOrders.length === 0 ? (

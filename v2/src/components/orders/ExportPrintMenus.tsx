@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import Portal from '../Portal';
 import type { AppData } from '../../types';
 import { exportOrdersToExcel, exportOrdersCSV } from '../../lib/exportUtils';
 import { printOrders, type PrintOpts } from '../../lib/orderPrintUtils';
@@ -47,6 +48,7 @@ export default function ExportPrintMenus({ data }: { data: AppData }) {
       <button onClick={() => setOpen('export')} className={btn}>📥 Export ▾</button>
       <button onClick={() => setOpen('print')} className={btn}>🖨️ Print ▾</button>
 
+      <Portal>
       {open === 'export' && (
         <Box title="📥 Export" onClose={close}>
           <div className="flex flex-wrap gap-2">
@@ -91,6 +93,7 @@ export default function ExportPrintMenus({ data }: { data: AppData }) {
           </div>
         </Box>
       )}
+      </Portal>
     </>
   );
 }

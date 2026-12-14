@@ -1,4 +1,5 @@
-import type { AppData, Order, VendorDesign, PoolSource, DesignImage } from '../types';
+import type { AppData, Order, VendorDesign, PoolSource, DesignImage, VendorPipelineFields } from '../types';
+import { setPipeVendor, setKarigarVendor, setPlatingVendor } from './coStageUtils';
 import { coStage } from './coStageUtils';
 import { catalogRowsOfOrder, familyOf, type CatalogRow } from './familyUtils';
 import { uid } from './orderUtils';
@@ -221,23 +222,18 @@ export function groupByFamily(groups: PoolGroup[]): { family: string; groups: Po
       a.groups.reduce((x, g) => x + g.orderedTotal, 0));
 }
 
-// ─── Extras the owner chooses to make ────────────────────────────────────────
-// Never pre-filled. Buffer covers rejections; stock is speculative. Both are
-// tracked separately from customer demand all the way through, so it is always
-// clear which pieces are owed to somebody.
+// ─── What the owner chooses to make ──────────────────────────────────────────
+// The owner types the TOTAL to make per size (current app). A size left blank
+// means "just what customers ordered". Anything above the order is the extra
+// (rejection cover / stock), which is never typed on its own.
 
-export interface Extras {
-  buffer: Record<string, number>;
-  stock: Record<string, number>;
-}
+export type MakeOverride = Record<string, number>;
 
-export const emptyExtras = (): Extras => ({ buffer: {}, stock: {} });
-
-export function makeQty(group: PoolGroup, extras: Extras): Record<string, number> {
+export function makeQty(group: PoolGroup, override: MakeOverride = {}): Record<string, number> {
   const out: Record<string, number> = {};
-  addInto(out, group.ordered);
-  addInto(out, extras.buffer);
-  addInto(out, extras.stock);
+  new Set([...Object.keys(group.ordered), ...Object.keys(override)]).forEach(sz => {
+    out[sz] = override[sz] !== undefined ? override[sz] : (Number(group.ordered[sz]) || 0);
+  });
   return out;
 }
 
@@ -252,14 +248,18 @@ export interface BuildResult {
 export function buildVendorDesigns(
   data: AppData,
   groups: PoolGroup[],
-  extrasByKey: Record<string, Extras>,
+  makeByKey: Record<string, MakeOverride>,
 ): BuildResult {
   const designs: VendorDesign[] = [];
   const touched: BuildResult['touched'] = [];
 
   groups.forEach(g => {
-    const extras = extrasByKey[g.key] ?? emptyExtras();
-    const sizes = makeQty(g, extras);
+    const sizes = makeQty(g, makeByKey[g.key]);
+    const extraSizes: Record<string, number> = {};
+    Object.entries(sizes).forEach(([sz, n]) => {
+      const extra = (Number(n) || 0) - (Number(g.ordered[sz]) || 0);
+      if (extra > 0) extraSizes[sz] = extra;
+    });
 
     // Each contributor's sizes must be converted into the GROUP's resolved
     // unit before being stored as a source — g.ordered (and so `sizes`
@@ -311,8 +311,7 @@ export function buildVendorDesigns(
       varieties: [],
       unit: g.unit || 'pcs',
       sources,
-      bufferSizes: Object.keys(extras.buffer).length ? { ...extras.buffer } : undefined,
-      stockSizes: Object.keys(extras.stock).length ? { ...extras.stock } : undefined,
+      extraSizes: Object.keys(extraSizes).length ? extraSizes : undefined,
     });
   });
 
@@ -320,13 +319,19 @@ export function buildVendorDesigns(
 }
 
 /**
- * Stamps importedToVOId on every source row so it can never be pooled again.
+ * Stamps importedToVOId on every source row so it can never be pooled again,
+ * and fills that row's Pipe / Karigar / Plating box with the vendor, as the
+ * current app does.
  */
 export function markPooled(
   orders: Order[],
   touched: BuildResult['touched'],
   voId: string,
+  mode: PoolMode,
+  vendor: string,
 ): Order[] {
+  const set = mode === 'pipe' ? setPipeVendor : mode === 'plating' ? setPlatingVendor : setKarigarVendor;
+  const stamp = <T extends VendorPipelineFields>(holder: T): T => ({ ...set(holder, vendor), importedToVOId: voId });
   const byOrder = new Map<string, BuildResult['touched']>();
   touched.forEach(t => {
     if (!byOrder.has(t.orderDbId)) byOrder.set(t.orderDbId, []);
@@ -343,10 +348,8 @@ export function markPooled(
         const vars = list.filter(t => t.designId === d.id && t.varietyId !== null);
         if (!flat && !vars.length) return d;
         return {
-          ...d,
-          ...(flat ? { importedToVOId: voId } : {}),
-          varieties: d.varieties?.map(v =>
-            vars.some(t => t.varietyId === v.id) ? { ...v, importedToVOId: voId } : v),
+          ...(flat ? stamp(d) : d),
+          varieties: d.varieties?.map(v => vars.some(t => t.varietyId === v.id) ? stamp(v) : v),
         };
       }),
     };

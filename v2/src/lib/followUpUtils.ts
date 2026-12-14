@@ -1,7 +1,9 @@
 import { lineCode } from './lineCode';
+import { fmtDate } from './dateText';
 import type { AppData, Order, VendorOrder, VendorPipelineFields, FollowUpEntry, FollowUpLogEntry } from '../types';
 import { coStage, isFlatDesign, orderStatus } from './coStageUtils';
-import { vendorAlert } from './vendorUtils';
+import { vendorAlert, isVoFullyReceived } from './vendorUtils';
+import { vendorOrdersHolding } from './voBadges';
 
 // ─── Follow-up ledger — "Kya Bola?" ───────────────────────────────────────────
 // Ports Phase 1's FOLLOWUP_RULES/computeFollowUps()/_submitFollowUpResponse()
@@ -143,34 +145,21 @@ export function computeFollowUps(data: AppData, now: number = Date.now()): Compu
     const rule = FOLLOWUP_RULES[ruleKey];
     if (!rule) return; // plating vendor orders have no follow-up rule (matches Phase 1 — only pipe/karigar)
     const key = `vo:${vo.id}:${ruleKey}`;
-    // Resolved if archived, marked Delivered, OR every row is already received
-    // (Phase 1's own three checks — vendorAlert() covers the last two: it counts
-    // both Phase 1's per-row tick and Phase 2's recorded quantities). Without the
-    // archived check, 140 long-finished production orders showed as pending.
-    if (vo.archived || vendorAlert(vo) === 'done') return;
-    const anchor = anchorOrNow(vo.startDate);
+    // The current app's three checks: archived, marked Delivered, or every row already
+    // received. Without the archived check, 140 long-finished production orders showed as pending.
+    if (vo.archived || vendorAlert(vo) === 'done' || isVoFullyReceived(vo)) return;
+    // When it was made, else midnight (local) of its start date - as in the current app.
+    const anchor = new Date(vo.createdAt || `${vo.startDate || ''}T00:00:00`).getTime(); // createdAt is saved as text or number
+    if (!anchor) return;
     dueItem(key, rule, anchor, {
       kind: 'vo', voId: vo.id, vendor: vo.vendor || '(no vendor)',
       title: `${vo.orderId || 'VORD'} · ${vo.vendor || '(no vendor)'}`,
-      subtitle: `${rule.label} — banaya: ${vo.startDate}`,
+      subtitle: `${rule.label} — banaya: ${fmtDate(vo.startDate)}`,
     });
   });
 
   // ── Customer-order row rules: plating / packing / karigar-not-imported ────
   const rulePlating = FOLLOWUP_RULES.co_plating, rulePacking = FOLLOWUP_RULES.co_packing, ruleUnimported = FOLLOWUP_RULES.co_karigar_unimported;
-
-  // A row is "genuinely imported" into a live karigar vendor order when some
-  // karigar-type vendor design's sources[] actually references it — checked
-  // this way (not just holder.importedToVOId) because that single field can
-  // only remember the most recent of pipe/karigar/plating even though a row
-  // can genuinely have all three relationships running at once.
-  const karigarLinked = new Set<string>();
-  (data.vendorOrders ?? []).forEach(vo => {
-    if ((vo.type ?? 'karigar') !== 'karigar') return;
-    (vo.designs ?? []).forEach(vd => {
-      (vd.sources ?? []).forEach(s => karigarLinked.add(`${s.orderDbId}|${s.designId}|${s.varietyId ?? ''}`));
-    });
-  });
 
   (data.orders ?? []).forEach(order => {
     order.designs.forEach(d => {
@@ -201,7 +190,8 @@ export function computeFollowUps(data: AppData, now: number = Date.now()): Compu
           });
         }
 
-        const genuinelyImported = karigarLinked.has(`${order.id}|${d.id}|${vri >= 0 ? (d.varieties?.[vri]?.id ?? '') : ''}`);
+        // Same test as the "→ VORD-x" badge on the row, so a row showing a badge is never chased.
+        const genuinelyImported = vendorOrdersHolding(data.vendorOrders ?? [], order.id, d, vri >= 0 ? d.varieties![vri] : null).length > 0;
         const alreadyReceived = !!(holder.karigarReceived || holder.pipeReceived || holder.platingReceived);
         if (holder.assignedVendor && !genuinelyImported && !alreadyReceived) {
           dueItem(keyUnimported, ruleUnimported, anchorOrNow(holder.assignedVendorAt), {
@@ -228,11 +218,11 @@ export function computeFollowUps(data: AppData, now: number = Date.now()): Compu
       return rows.every(r => !r.assignedVendor && !r.pipeVendor);
     });
     if (zeroAssignment) {
-      dueItem(`co:${order.id}:co_unassigned`, ruleUnassigned, anchor, { ...ctx, subtitle: `${ruleUnassigned.label} — banaya: ${order.startDate}` });
+      dueItem(`co:${order.id}:co_unassigned`, ruleUnassigned, anchor, { ...ctx, subtitle: `${ruleUnassigned.label} — banaya: ${fmtDate(order.startDate)}` });
     }
 
     if (orderStatus(order) !== 'done') {
-      dueItem(`co:${order.id}:co_notdispatched`, ruleNotDispatched, anchor, { ...ctx, subtitle: `${ruleNotDispatched.label} — banaya: ${order.startDate}` });
+      dueItem(`co:${order.id}:co_notdispatched`, ruleNotDispatched, anchor, { ...ctx, subtitle: `${ruleNotDispatched.label} — banaya: ${fmtDate(order.startDate)}` });
     }
   });
 
