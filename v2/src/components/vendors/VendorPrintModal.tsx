@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import type { VendorOrder } from '../../types';
 import { printVendorOrders, type VendorPhotoMode } from '../../lib/vendorPrintUtils';
+import { isAwaitingSend, sentWhen } from '../../lib/vendorSend';
 
 interface Props {
   orders: VendorOrder[];
   title: string;
   internalDefault?: boolean;
+  /** Single-order print only: the "Vendor ko bhejo" box. */
+  send?: { canEdit: boolean; onSend: () => void; onMarkSent: () => void };
   onClose: () => void;
 }
 
@@ -16,7 +19,8 @@ const PHOTO_CHOICES: { key: VendorPhotoMode; label: string; hint: string }[] = [
 ];
 
 // Same options as the current app's "Print options" window.
-export default function VendorPrintModal({ orders, title, internalDefault, onClose }: Props) {
+export default function VendorPrintModal({ orders, title, internalDefault, send, onClose }: Props) {
+  const vo = orders[0];
   const [internal, setInternal] = useState(!!internalDefault);
   const [photos, setPhotos] = useState<VendorPhotoMode>('top');
   const [rate, setRate] = useState(false);
@@ -49,6 +53,23 @@ export default function VendorPrintModal({ orders, title, internalDefault, onClo
           <input type="checkbox" checked={rate} onChange={e => setRate(e.target.checked)} />
           Include rate (₹) column
         </label>
+        {send && vo && (
+          <div className="rounded-[10px] border border-[#A9DFBF] bg-[#F3FBF6] p-2.5 text-xs">
+            <div className="font-bold text-[#1B7A43] mb-1">📲 Vendor ko bhejo</div>
+            <div className="mb-2 font-bold">
+              {vo.sentAt ? <span className="text-[#0F6E56]">✓ Bheja gaya — {vo.sentBy || ''} · {sentWhen(vo.sentAt)}</span>
+                : isAwaitingSend(vo) ? <span className="text-[#A32D2D]">⚠ Abhi vendor ko nahi bheja</span>
+                : <span className="text-[#888] font-normal">Pehle ka order — status track nahi hota</span>}
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <button onClick={() => { onClose(); send.onSend(); }} className="flex-1 py-2 rounded-lg bg-[#1B7A43] text-white font-bold">📲 WhatsApp pe bhejo</button>
+              {!vo.sentAt && (
+                <button disabled={!send.canEdit} onClick={() => { send.onMarkSent(); onClose(); }}
+                  className="flex-1 py-2 rounded-lg border border-black/15 bg-white font-bold disabled:opacity-40">✓ Bheja mark karo</button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button onClick={onClose} className="px-4 py-2 rounded-lg border border-black/15 text-sm">Cancel</button>
           <button onClick={() => { printVendorOrders(orders, title, { internal, photos, rate }); onClose(); }}

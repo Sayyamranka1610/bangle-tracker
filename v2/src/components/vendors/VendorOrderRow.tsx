@@ -146,7 +146,8 @@ export default function VendorOrderRow(p: Props) {
       {(whoDesignId || printing || sending) && (
         <Portal>
           {whoDesignId && <VendorWhoModal data={data} vo={order} vendorDesignId={whoDesignId} canEdit={canEdit} onChange={p.onWhoChange} onClose={() => setWhoDesignId(null)} />}
-          {printing && <VendorPrintModal orders={[order]} title={vendorPdfName(order)} onClose={() => setPrinting(false)} />}
+          {printing && <VendorPrintModal orders={[order]} title={vendorPdfName(order)} onClose={() => setPrinting(false)}
+            send={{ canEdit, onSend: () => setSending(true), onMarkSent: () => p.onMarkSent(order, 'manual') }} />}
           {sending && <SendVendorModal order={order} canEdit={canEdit} onMarkSent={p.onMarkSent} onClose={() => setSending(false)} />}
         </Portal>
       )}
