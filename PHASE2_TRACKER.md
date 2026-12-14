@@ -341,6 +341,7 @@ Owner rule: the new app must LOOK and WORK like the current app (layout, colours
 - Fixed on the way: order numbering now uses the current app's exact tie-break (the old one would have renumbered 86 of 158 orders on the first edit); unit/rate kept on an order's first line is now read; activity log no longer gets one line per keystroke.
 - Dashboard shows quantity per unit, as the current app does.
 - Second pass (same day) compared and matched the rest: page top (dark save bar, header buttons incl. Export / Print / New order, four order cards on every screen, tab order), Pooling (type the MAKE total per size; one Extra row; vendor box filled on the customer row; saved as `extraSizes`), Design view, Analytics (same tiles and sections), Masters (Users tab), Library title, Follow-ups and Audit log as pop-ups.
-- Removed because the current app does not have them: Analytics client leaderboard / popularity / bangle-type tables; stage editing on Design view (stages were scrapped); priority on the Pooling form.
+- Not carried over because the current app does not have them: stage editing on Design view (stages were scrapped); priority on the Pooling form.
+- Owner clarification (14 Dec): the complaint is about changing the interface or how things work. Useful EXTRAS are welcome. Analytics keeps the current app's sections first, then client leaderboard, most ordered designs, bangle type and a quantity tile, all per unit.
 - Fixed on the way: a vendor order counts as completed only when marked delivered; follow-up list now matches the current app item for item (355 = 355 on live data, checked 14 Dec).
 - Left different on purpose: no Stages button, Inventory or Assign (owner decisions); Audit log has no "Clear log".

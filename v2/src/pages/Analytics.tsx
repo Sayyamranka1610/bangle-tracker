@@ -4,22 +4,14 @@ import { useApp } from '../store/AppContext';
 import type { Order } from '../types';
 import { orderStatus, orderPct, computeProductionPipeline, computeAllStagesRows, CO_STAGE_DEFS, type CoStageKey } from '../lib/coStageUtils';
 import { designTotalQty } from '../lib/designUtils';
+import { formatQtyByUnit, qtyByUnit } from '../lib/qtyText';
+import { Card, Pie } from '../components/analytics/chartUi';
+import ExtraSections from '../components/analytics/ExtraSections';
 import { analyticsRows, exportAnalyticsCSV, quantityBySize } from '../lib/analyticsRows';
 import Drilldown, { type Drill } from '../components/analytics/Drilldown';
 import { computeTurnaroundRows, taAvg, taMedian, taFmt, taGroup, TURNAROUND_TRACKING_SINCE, type TaGroup, type TurnaroundRow } from '../lib/turnaroundUtils';
 
 // ─── Shared sub-components ────────────────────────────────────────────────────
-
-function Card({ title, subtitle, half, children }: { title: string; subtitle?: string; half?: boolean; children: React.ReactNode }) {
-  return (
-    <div className={half ? 'chart-card' : 'chart-card full'}>
-      <div className="chart-title">{title}</div>
-      {subtitle && <div className="chart-sub">{subtitle}</div>}
-      {!subtitle && <div style={{ marginBottom: 10 }} />}
-      {children}
-    </div>
-  );
-}
 
 // ─── Key metrics ─────────────────────────────────────────────────────────────
 
@@ -33,12 +25,13 @@ function KeyMetrics({ orders }: { orders: Order[] }) {
     ['Avg. completion', `${avg}%`],
     ['Overdue orders', 0, '#A32D2D'],
     ['Completed orders', done, '#0F6E56'],
+    ['Quantity ordered', formatQtyByUnit(qtyByUnit(orders.flatMap(o => o.designs ?? [])))],
   ];
   return (
     <Card title="Key metrics">
       <div className="metric-grid">
         {tiles.map(([label, value, color]) => (
-          <div key={label} className="metric-box"><div className="metric-val" style={{ color }}>{value}</div><div className="metric-lbl">{label}</div></div>
+          <div key={label} className="metric-box"><div className="metric-val" style={{ color, fontSize: String(value).length > 12 ? 13 : undefined }}>{value}</div><div className="metric-lbl">{label}</div></div>
         ))}
       </div>
     </Card>
@@ -46,34 +39,6 @@ function KeyMetrics({ orders }: { orders: Order[] }) {
 }
 
 // ─── Pies and bars ───────────────────────────────────────────────────────────
-
-function Pie({ items }: { items: [string, number, string][] }) {
-  const total = items.reduce((a, [, v]) => a + v, 0);
-  let cum = 0;
-  const point = (share: number) => {
-    const a = share * 2 * Math.PI - Math.PI / 2;
-    return `${(60 + 54 * Math.cos(a)).toFixed(1)},${(60 + 54 * Math.sin(a)).toFixed(1)}`;
-  };
-  return (
-    <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
-      <svg width="120" height="120" viewBox="0 0 120 120">
-        {items.map(([label, v, color]) => {
-          if (!v || !total) return null;
-          const share = v / total, from = cum;
-          cum += share;
-          if (share >= 0.9999) return <circle key={label} cx="60" cy="60" r="54" fill={color} />;
-          return <path key={label} d={`M60,60 L${point(from)} A54,54 0 ${share > 0.5 ? 1 : 0},1 ${point(cum)} Z`} fill={color} />;
-        })}
-        <circle cx="60" cy="60" r="28" fill="#fff" />
-      </svg>
-      <div className="pie-legend">
-        {items.map(([label, v, color]) => (
-          <div key={label} className="pie-leg-item"><div className="pie-leg-dot" style={{ background: color }} />{label}: <strong>{v}</strong></div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function Bars({ entries, color, labelWidth }: { entries: [string, number][]; color: string; labelWidth?: number }) {
   const max = Math.max(...entries.map(e => e[1]), 1);
@@ -498,6 +463,7 @@ export default function Analytics() {
         <Card title="Design code lookup" subtitle="Search any design code across all orders">
           <DesignCodeLookup orders={orders} />
         </Card>
+        <ExtraSections orders={orders} />
       </div>
     </div>
   );
