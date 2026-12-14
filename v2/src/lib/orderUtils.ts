@@ -20,16 +20,14 @@ export function orderTotalQty(order: Order): number {
 // ─── ORD-NNN renumbering ──────────────────────────────────────────────────────
 
 export function renumberOrders(orders: Order[]): Order[] {
-  const sorted = [...orders].sort((a, b) => {
-    const da = a.startDate ?? a.createdAt;
-    const db = b.startDate ?? b.createdAt;
-    return da < db ? -1 : da > db ? 1 : 0;
-  });
+  // Exactly the current app's rule: start date, then time of creation. Any other
+  // tie-break would give orders of the same day different numbers in the two apps.
+  const key = (o: Order) => `${o.startDate || ''} ${o.createdAt || new Date(0).toISOString()}`;
+  const sorted = [...orders].sort((a, b) => key(a).localeCompare(key(b)));
   sorted.forEach((o, i) => {
     o.orderId = `ORD-${String(i + 1).padStart(3, '0')}`;
   });
-  // Return in original (insertion) order
-  return orders.map(o => sorted.find(s => s.id === o.id)!);
+  return orders; // same (insertion) order as before
 }
 
 // ─── Stats summary (mirrors Phase 1's renderStats — Total/Pending/Completed/Archived) ─

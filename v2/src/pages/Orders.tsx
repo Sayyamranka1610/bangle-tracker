@@ -11,7 +11,11 @@ import { rebuildVocab } from '../lib/vocabUtils';
 import { uid } from '../lib/orderUtils';
 import StatCards from '../components/orders/StatCards';
 import ExportPrintMenus from '../components/orders/ExportPrintMenus';
-import OrderCard from '../components/orders/OrderCard';
+import OrderRow from '../components/orders/OrderRow';
+import OrderPrintModal from '../components/orders/OrderPrintModal';
+import SplitView from '../components/split/SplitView';
+import Portal from '../components/Portal';
+import { exportOrdersCSV } from '../lib/exportUtils';
 import OrderModal from '../components/orders/OrderModal';
 import { newestFirst } from '../lib/orderSort';
 
@@ -29,6 +33,7 @@ export default function Orders() {
   const [selectedClient, setSelectedClient] = useState<string>('');
   const [modalOrder, setModalOrder]   = useState<Order | null | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+  const [printClient, setPrintClient] = useState(false);
   const [saving, setSaving]           = useState(false);
   // Bulk unit fixer: an order id, null for all orders, undefined = closed.
   const [unitFix, setUnitFix] = useState<string | null | undefined>(undefined);
@@ -38,6 +43,12 @@ export default function Orders() {
   // then auto-expand and scroll to that specific order card.
   const [searchParams] = useSearchParams();
   const [focusOrderId] = useState<string | null>(() => searchParams.get('focus'));
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set(focusOrderId ? [focusOrderId] : []));
+  const toggleOpen = (id: string) => setOpenIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const [focusApplied, setFocusApplied] = useState(false);
 
   const stats  = useMemo(() => computeStats(allOrders), [allOrders]);
@@ -104,18 +115,18 @@ export default function Orders() {
     if (viewMode === 'archived') {
       list = allOrders.filter(o => o.archived);
       if (q) list = list.filter(o => matchesSearch(o, q));
-      title = '📦 Archived orders';
+      title = 'Archived orders';
       meta = `${list.length} order${list.length !== 1 ? 's' : ''} · hidden from active view, still counted in analytics`;
     } else if (isGlobalSearch) {
       list = allOrders.filter(o => !o.archived && matchesSearch(o, q));
       if (statusFilter) list = list.filter(o => orderStatus(o) === statusFilter);
-      title = `🔍 Results for "${search}"`;
+      title = `Results for "${search}"`;
       meta = `${list.length} order${list.length !== 1 ? 's' : ''} across all clients`;
     } else {
       const cd = clientMap.get(effectiveClient) ?? { orders: [], done: 0, pending: 0 };
       list = [...cd.orders];
       if (statusFilter) list = list.filter(o => orderStatus(o) === statusFilter);
-      title = effectiveClient ? `👤 ${effectiveClient}` : '';
+      title = effectiveClient;
       meta = `${cd.orders.length} order${cd.orders.length !== 1 ? 's' : ''} · ${cd.pending} pending · ${cd.done} completed`;
     }
     return { visibleOrders: [...list].sort(newestFirst), sectionTitle: title, sectionMeta: meta };
@@ -269,28 +280,26 @@ export default function Orders() {
   }
 
   // ── Render ───────────────────────────────────────────────────────────────────
+  const everywhere = viewMode === 'archived' || isGlobalSearch;
+  const sidebar = clientNames.map(name => ({ key: name, label: name, done: clientMap.get(name)!.done, pending: clientMap.get(name)!.pending }));
+  const bandButton = { background: 'rgba(255,255,255,.15)', color: '#fff', borderColor: 'rgba(255,255,255,.3)' };
+  const chip = (key: '' | 'pending' | 'done', label: string) => (
+    <button className={`orders-chip${statusFilter === key ? ' active' : ''}`} onClick={() => setStatusFilter(key)}>{label}</button>
+  );
+
   return (
-    <div className="p-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#1a1916]">Orders</h1>
-          <p className="text-sm text-[#1a1916]/55 mt-0.5">{stats.total} active order{stats.total !== 1 ? 's' : ''}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="p-6">
+      {/* Title row: whole-business export / print and new order */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div className="text-[13px] font-bold text-[#534AB7]">📦 Customer Orders</div>
+        <div className="flex flex-wrap items-center gap-2">
           {saving && <span className="text-xs text-yellow-700 animate-pulse">Saving…</span>}
-          {!hasLock && !!session && (
-            <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">Edit lock not held</span>
-          )}
-          {session?.viewOnly && (
-            <span className="text-xs text-[#1a1916]/40 bg-white px-3 py-1.5 rounded-lg">Read-only</span>
-          )}
+          {!hasLock && !!session && <span className="text-xs text-yellow-700 bg-yellow-500/10 px-3 py-1.5 rounded-lg">Edit lock not held</span>}
+          {session?.viewOnly && <span className="text-xs text-[#1a1916]/40 bg-white px-3 py-1.5 rounded-lg">Read-only</span>}
           <ExportPrintMenus data={data} />
           {canEdit && (
             <button onClick={() => setModalOrder(null)}
-              className="flex items-center gap-2 bg-[#534AB7] hover:bg-[#6259c8] text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-              <span className="text-base">+</span> New Order
-            </button>
+              className="flex items-center gap-2 bg-[#534AB7] hover:bg-[#3C3489] text-white px-4 py-1.5 rounded-lg text-sm font-medium">+ New Order</button>
           )}
         </div>
       </div>
@@ -302,101 +311,52 @@ export default function Orders() {
           setStatusFilter(f === 'all' ? '' : (f as 'pending' | 'done'));
         }} />
 
-      {allOrders.length === 0 ? (
-        <div className="text-center py-16 text-[#1a1916]/40">
-          {canEdit ? 'No orders yet — click "New Order" to create one.' : 'No orders yet.'}
-        </div>
-      ) : (
-        <div className="orders-split">
-          {/* ── Client list (copied from the current app) ── */}
-          <div className="orders-sidebar">
-            <div className="orders-sidebar-hd">Clients ({clientNames.length})</div>
-            {clientNames.map(name => {
-              const cd = clientMap.get(name)!;
-              const active = !isGlobalSearch && viewMode === 'active' && name === effectiveClient;
-              return (
-                <div key={name} onClick={() => selectClient(name)} className={`orders-sb-item ${active ? 'active' : ''}`}>
-                  <span className="orders-sb-name">👤 {name}</span>
-                  <span className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
-                    {cd.done > 0 && <span className="text-[#22C55E]">{cd.done}●</span>}
-                    {cd.pending > 0 && <span className="text-[#E24B4A]">{cd.pending}●</span>}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* ── Main panel ── */}
-          <div className="orders-main-wrap">
-            {/* Top bar */}
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <input value={search} onChange={e => setSearch(e.target.value)}
-                placeholder="Search client, order ID, design code…"
-                className="flex-1 min-w-[200px] bg-white border border-black/10 rounded-lg px-3 py-2 text-[#1a1916] placeholder-black/35 focus:outline-none focus:border-[#534AB7] text-sm" />
-              <button onClick={() => setStatusFilter('')}
-                className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${!statusFilter ? 'bg-[#534AB7] text-white' : 'bg-white text-[#1a1916]/60 hover:text-[#1a1916]'}`}>All</button>
-              <button onClick={() => setStatusFilter('pending')}
-                className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${statusFilter === 'pending' ? 'bg-[#534AB7] text-white' : 'bg-white text-[#1a1916]/60 hover:text-[#1a1916]'}`}>🔴 Pending</button>
-              <button onClick={() => setStatusFilter('done')}
-                className={`text-xs px-3 py-1.5 rounded-lg transition-colors ${statusFilter === 'done' ? 'bg-[#534AB7] text-white' : 'bg-white text-[#1a1916]/60 hover:text-[#1a1916]'}`}>✅ Completed</button>
-              <div className="flex items-center gap-1 ml-auto bg-white rounded-lg p-0.5">
-                <button onClick={() => setViewMode('active')}
-                  className={`text-xs px-3 py-1.5 rounded-md transition-colors ${viewMode === 'active' ? 'bg-[#534AB7] text-white' : 'text-[#1a1916]/60 hover:text-[#1a1916]'}`}>Active</button>
-                <button onClick={() => setViewMode('archived')}
-                  className={`text-xs px-3 py-1.5 rounded-md transition-colors ${viewMode === 'archived' ? 'bg-[#534AB7] text-white' : 'text-[#1a1916]/60 hover:text-[#1a1916]'}`}>📦 Archived ({archivedCount})</button>
-              </div>
-              {viewMode === 'active' && canEdit && (
-                <button onClick={handleArchiveAllCompleted} disabled={!completedUnarchivedCount}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-white text-[#1a1916]/60 hover:text-[#1a1916] disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
-                  📦 Archive completed ({completedUnarchivedCount})
-                </button>
-              )}
-            </div>
-
-            {/* Section header */}
-            {sectionTitle && (
-              <div className="orders-section-hd !static rounded-xl mb-2.5">
-                <div className="min-w-0">
-                  <div className="orders-section-name">{sectionTitle}</div>
-                  <div className="orders-section-meta">{sectionMeta}</div>
-                </div>
-              </div>
+      <div className="p1">
+        {allOrders.length === 0 ? (
+          <div className="empty-state">{canEdit ? 'No orders yet — click "New Order" to create one.' : 'No orders yet.'}</div>
+        ) : (
+          <SplitView
+            sidebarTitle="Clients" icon={viewMode === 'archived' ? '📦' : isGlobalSearch ? '🔍' : '👤'}
+            items={sidebar} activeKey={everywhere ? null : effectiveClient} onSelect={selectClient}
+            title={sectionTitle} meta={sectionMeta}
+            actions={!everywhere && (
+              <>
+                <button className="sm no-print" style={bandButton} onClick={() => exportOrdersCSV(data, visibleOrders, `client_${effectiveClient}`)}>📥 Export</button>
+                <button className="sm no-print" style={bandButton} onClick={() => setPrintClient(true)}>🖨️ Print</button>
+              </>
             )}
-
-            {/* Cards */}
+            topBar={
+              <>
+                <input className="orders-search" placeholder="Search client, order ID, design code…" value={search} onChange={e => setSearch(e.target.value)} />
+                {chip('', 'All')}
+                {chip('pending', '🔴 Pending')}
+                {chip('done', '✅ Completed')}
+                <div className="view-toggle" style={{ marginLeft: 'auto' }}>
+                  <button className={viewMode === 'active' ? 'active' : ''} onClick={() => setViewMode('active')}>Active</button>
+                  <button className={viewMode === 'archived' ? 'active arch-on' : ''} onClick={() => setViewMode('archived')}>📦 Archived ({archivedCount})</button>
+                </div>
+                {viewMode === 'active' && canEdit && (
+                  <button className="archive-bulk-btn" disabled={!completedUnarchivedCount} onClick={handleArchiveAllCompleted}>📦 Archive completed ({completedUnarchivedCount})</button>
+                )}
+              </>
+            }
+          >
             {visibleOrders.length === 0 ? (
-              <div className="text-center py-16 text-[#1a1916]/40">
+              <div className="empty-state" style={{ margin: 0 }}>
                 {viewMode === 'archived' ? 'No archived orders.' : q ? `No orders found for "${search}"` : 'No orders for this client'}
               </div>
-            ) : (
-              <div className="space-y-2">
-                {visibleOrders.map(order => (
-                  <OrderCard
-                    key={order.id}
-                    order={order}
-                    data={data}
-                    canEdit={canEdit}
-                    dnames={dnames}
-                    dcodes={dcodes}
-                    vendorOrders={vendorOrders}
-                    archivedView={viewMode === 'archived'}
-                    autoExpand={order.id === focusOrderId}
-                    onUpdate={handleUpdate}
-                    onTick={handleTick}
-                    onFixUnits={o => setUnitFix(o.id)}
-                    onEdit={o => setModalOrder(o)}
-                    onDelete={o => setDeleteTarget(o)}
-                    onArchive={handleArchive}
-                    onRestore={handleRestore}
-                    onDuplicate={handleDuplicate}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+            ) : visibleOrders.map(order => (
+              <OrderRow key={order.id} order={order} data={data} canEdit={canEdit} dnames={dnames} dcodes={dcodes} vendorOrders={vendorOrders}
+                archivedView={viewMode === 'archived'} open={openIds.has(order.id)} onToggle={() => toggleOpen(order.id)}
+                onUpdate={handleUpdate} onTick={handleTick} onFixUnits={o => setUnitFix(o.id)}
+                onDelete={setDeleteTarget} onArchive={handleArchive} onRestore={handleRestore} onDuplicate={handleDuplicate} />
+            ))}
+          </SplitView>
+        )}
+      </div>
 
+      <Portal>
+      {printClient && <OrderPrintModal data={data} title={`Client: ${effectiveClient}`} orders={visibleOrders} onClose={() => setPrintClient(false)} />}
       {unitFix !== undefined && (
         <UnitFixModal data={data} orderId={unitFix} onClose={() => setUnitFix(undefined)}
           onApply={(orders, detail) => saveAppData({
@@ -434,6 +394,7 @@ export default function Orders() {
           </div>
         </div>
       )}
+      </Portal>
     </div>
   );
 }

@@ -17,5 +17,9 @@ export function buildAuditLog(
     detail,
     user: username,
   };
-  return [entry, ...currentLog].slice(0, 500);
+  // Typing in a box saves as you go: keep one line for it, not one per keystroke.
+  const last = currentLog[0];
+  const repeat = !!last && last.action === action && last.detail === detail && last.user === username
+    && Date.now() - Date.parse(last.ts) < 60_000;
+  return [entry, ...(repeat ? currentLog.slice(1) : currentLog)].slice(0, 500);
 }

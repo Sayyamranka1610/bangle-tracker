@@ -1,92 +1,76 @@
 import type { Order, VendorOrder } from '../../types';
-import { buildVendorSummary } from '../../lib/coStageUtils';
+import { buildVendorSummary, type VendorSummaryRow } from '../../lib/coStageUtils';
 
-// Mirrors Phase 1's buildVendorSummaryPanel: groups every design/variety row
-// in the order by its assigned karigar vendor, showing sizes per row, plus
-// the "→ VORD-xx" badge once a row has been pulled into an actual Vendor
-// Order (importedToVOId).
+// "Vendor Summary" tab (current app: buildVendorSummaryPanel): every row of the
+// order grouped by the karigar it is assigned to.
 
-export default function VendorSummaryTab({ order, vendorOrders }: { order: Order; vendorOrders: VendorOrder[] }) {
+export default function VendorSummaryTab({ order, vendorOrders, onOpenVendorOrder }: {
+  order: Order;
+  vendorOrders: VendorOrder[];
+  onOpenVendorOrder: (orderId: string) => void;
+}) {
   const groups = buildVendorSummary(order);
-
-  if (!order.designs?.length) {
-    return <div className="text-center py-8 text-[#1a1916]/40 text-sm">No designs in this order yet.</div>;
-  }
+  if (!order.designs?.length) return <div style={{ padding: '1.5rem', textAlign: 'center', color: '#aaa', fontSize: 13 }}>No designs in this order yet.</div>;
 
   const assigned = groups.filter(g => g.vendor);
   const unassigned = groups.find(g => !g.vendor);
+  const voOf = (id: string | null | undefined) => id ? vendorOrders.find(v => v.id === id) : undefined;
+
+  const rowLine = (r: VendorSummaryRow, i: number) => {
+    const sizes = Object.entries(r.sizes ?? {}).filter(([, v]) => (Number(v) || 0) > 0);
+    const vo = voOf(r.importedToVOId);
+    return (
+      <div key={i} style={{ borderBottom: '1px solid #F0EFFF', padding: '5px 0', display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 4 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: '#222', minWidth: 140 }}>
+          {r.designName || '—'}
+          {r.designCode && <span style={{ background: '#F5F4FF', color: '#534AB7', borderRadius: 4, padding: '0 5px', fontSize: 10, marginLeft: 4 }}>{r.designCode}</span>}
+        </span>
+        <span style={{ display: 'flex', flexWrap: 'wrap', gap: 2, flex: 1 }}>
+          {sizes.length ? sizes.map(([sz, qty]) => (
+            <span key={sz} style={{ background: '#F0EFFF', color: '#3C3489', borderRadius: 4, padding: '1px 6px', fontSize: 10, fontWeight: 600, margin: 1 }}>{sz}: {qty}</span>
+          )) : <span style={{ color: '#aaa', fontSize: 10 }}>—</span>}
+        </span>
+        {vo ? <span className="co-src-badge">→ {vo.orderId}</span> : <span style={{ color: '#aaa', fontSize: 10 }}>not yet added to vendor order</span>}
+      </div>
+    );
+  };
 
   return (
-    <div className="space-y-3">
-      {!assigned.length && (
-        <div className="text-xs text-yellow-700 bg-yellow-500/10 rounded-lg px-3 py-2">
-          ℹ️ No vendor assigned yet. Use the Karigar dropdown on each row in the Designs &amp; Varieties tab to assign one.
-        </div>
-      )}
-
-      {assigned.map(({ vendor, rows }) => {
-        const linkedVOIds = [...new Set(rows.map(r => r.importedToVOId).filter((id): id is string => !!id))];
-        return (
-          <div key={vendor} className="border border-black/10 rounded-xl overflow-hidden">
-            <div className="bg-white px-3 py-2 flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold text-[#1a1916]">🏭 {vendor}</span>
-              <span className="text-xs bg-black/[0.06] text-[#1a1916]/70 rounded-full px-2 py-0.5">{rows.length} row{rows.length !== 1 ? 's' : ''}</span>
-              {linkedVOIds.map(voId => {
-                const vo = vendorOrders.find(v => v.id === voId);
-                return vo ? (
-                  <span key={voId} className="text-[10px] font-semibold bg-[#534AB7] text-white rounded px-2 py-0.5">📋 {vo.orderId}</span>
-                ) : null;
-              })}
-              {rows.some(r => !r.importedToVOId) && (
-                <span className="text-[10px] bg-yellow-500/15 text-yellow-700 rounded px-2 py-0.5">⏳ Some rows not yet in vendor order</span>
-              )}
-            </div>
-            <div className="divide-y divide-black/[0.07]">
-              {rows.map((r, i) => (
-                <VendorSummaryRow key={i} row={r} vendorOrders={vendorOrders} />
-              ))}
-            </div>
-          </div>
-        );
-      })}
-
-      {unassigned && (
-        <div className="border border-red-500/30 rounded-xl overflow-hidden">
-          <div className="bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-700">
-            ⚠️ Not assigned to any vendor ({unassigned.rows.length} row{unassigned.rows.length !== 1 ? 's' : ''})
-          </div>
-          <div className="divide-y divide-black/[0.07]">
-            {unassigned.rows.map((r, i) => (
-              <VendorSummaryRow key={i} row={r} vendorOrders={vendorOrders} />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function VendorSummaryRow({ row, vendorOrders }: { row: import('../../lib/coStageUtils').VendorSummaryRow; vendorOrders: VendorOrder[] }) {
-  const nonZero = Object.entries(row.sizes ?? {}).filter(([, v]) => (Number(v) || 0) > 0);
-  const linkedVO = row.importedToVOId ? vendorOrders.find(v => v.id === row.importedToVOId) : null;
-  return (
-    <div className="px-3 py-2 flex flex-wrap items-baseline gap-2 text-xs">
-      <span className="font-medium text-[#1a1916] min-w-[120px]">
-        {row.designName || '—'}
-        {row.designCode && <span className="ml-1 text-[10px] bg-black/[0.06] text-[#1a1916]/60 rounded px-1.5 py-0.5">{row.designCode}</span>}
-      </span>
-      <span className="flex flex-wrap gap-1 flex-1">
-        {nonZero.length
-          ? nonZero.map(([sz, qty]) => (
-              <span key={sz} className="bg-black/[0.06] text-[#1a1916]/80 rounded px-1.5 py-0.5">{sz}: {qty}</span>
-            ))
-          : <span className="text-[#1a1916]/30">—</span>}
-      </span>
-      {linkedVO ? (
-        <span className="text-[10px] text-[#534AB7]">→ {linkedVO.orderId}</span>
+    <>
+      {assigned.length ? (
+        <div style={{ fontSize: 11, color: '#888', marginBottom: 10 }}>Showing vendor assignment for all rows in this order. Click a <strong>📋 vendor order</strong> button to go to that vendor order.</div>
       ) : (
-        <span className="text-[10px] text-[#1a1916]/30">not yet added to vendor order</span>
+        <div style={{ padding: '1rem', background: '#FFF8E1', borderRadius: 8, color: '#7B5800', fontSize: 13, margin: '8px 0' }}>
+          ℹ️ <strong>No vendor assigned yet.</strong> Open the <em>Designs</em> tab and use the Karigar drop-down on each row to assign it.
+        </div>
       )}
-    </div>
+      {assigned.map(({ vendor, rows }) => (
+        <div key={vendor} style={{ marginBottom: 10, border: '1.5px solid #AFA9EC', borderRadius: 10, overflow: 'hidden' }}>
+          <div style={{ background: '#F0EFFF', padding: '8px 12px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ fontWeight: 700, color: '#3C3489', fontSize: 13 }}>🏭 {vendor}</span>
+            <span style={{ background: '#E8E7F8', color: '#534AB7', borderRadius: 99, padding: '1px 7px', fontSize: 10, fontWeight: 600 }}>{rows.length} row{rows.length === 1 ? '' : 's'}</span>
+            {[...new Set(rows.map(r => r.importedToVOId))].map(id => {
+              const vo = voOf(id);
+              return vo && (
+                <button key={vo.id} onClick={() => onOpenVendorOrder(vo.orderId)}
+                  style={{ background: '#534AB7', color: '#fff', border: 'none', borderRadius: 6, padding: '3px 10px', fontSize: 10, fontWeight: 700 }}>📋 {vo.orderId} ↗</button>
+              );
+            })}
+            {rows.some(r => !r.importedToVOId) && (
+              <span style={{ background: '#FFF8E1', color: '#7B5800', border: '1px solid #FFD580', borderRadius: 6, padding: '2px 8px', fontSize: 10, fontWeight: 600 }}>⏳ Some rows not yet in vendor order</span>
+            )}
+          </div>
+          <div style={{ padding: '6px 12px 10px' }}>{rows.map(rowLine)}</div>
+        </div>
+      ))}
+      {unassigned && (
+        <div style={{ marginBottom: 10, border: '1.5px solid #F09595', borderRadius: 10, overflow: 'hidden' }}>
+          <div style={{ background: '#FCEBEB', padding: '8px 12px', fontSize: 12, fontWeight: 700, color: '#A32D2D' }}>
+            ⚠️ Not assigned to any vendor ({unassigned.rows.length} row{unassigned.rows.length === 1 ? '' : 's'})
+          </div>
+          <div style={{ padding: '6px 12px 10px' }}>{unassigned.rows.map(rowLine)}</div>
+        </div>
+      )}
+    </>
   );
 }

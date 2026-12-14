@@ -13,7 +13,7 @@ import { sortSizeKeys } from './vendorDesignEdit';
 export interface PrintOpts {
   rate: boolean;
   notes: boolean;
-  photos: 'top' | 'inline';
+  photos: 'top' | 'inline' | 'none';
   /** Print only this design code (used by "Print design"). */
   onlyCode?: string;
 }

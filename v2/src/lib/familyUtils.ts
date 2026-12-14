@@ -119,6 +119,10 @@ const sumSizes = (s?: Record<string, number>) =>
 export function catalogRowsOfOrder(data: AppData, order: Order): CatalogRow[] {
   const out: CatalogRow[] = [];
   (order.designs ?? []).forEach((d: EmbeddedDesign) => {
+    // Older rows keep unit, rate and note only on their first ("Default") line — the current app reads both.
+    const first = d.varieties?.[0];
+    const flatUnit = d.unit || first?.unit || '';
+    const price = (x: unknown) => (x != null && x !== '' && Number(x) > 0 ? Number(x) : undefined);
     const base = {
       orderDbId: order.id,
       orderLabel: order.orderId,
@@ -128,16 +132,16 @@ export function catalogRowsOfOrder(data: AppData, order: Order): CatalogRow[] {
       name: d.name || '',
       family: familyOf(data, d.code || '', d.name || ''),
       finish: finishOf(d.name || ''),
-      unit: d.unit || 'pcs',
+      unit: flatUnit || 'pcs',
     };
     if (isFlatDesign(order, d)) {
       const sizes = hasOnlyDefault(d) ? (d.varieties?.[0]?.sizes ?? {}) : (d.sizes ?? {});
       out.push({
         ...base, varietyId: null, isFlat: true, line: lineCode(d),
         sizes: { ...sizes }, qty: sumSizes(sizes),
-        images: d.images ?? [], note: d.note,
-        rawUnit: d.unit || '',
-        rate: (d.rate != null && Number(d.rate) > 0) ? Number(d.rate) : undefined,
+        images: d.images ?? [], note: d.note || first?.note,
+        rawUnit: flatUnit,
+        rate: price(d.rate) ?? price(first?.rate),
       });
     } else {
       (d.varieties ?? []).forEach((v: DesignVariety) => {
@@ -148,7 +152,7 @@ export function catalogRowsOfOrder(data: AppData, order: Order): CatalogRow[] {
           images: v.images?.length ? v.images : (d.images ?? []),
           unit: v.unit || base.unit,
           note: v.note,
-          rawUnit: v.unit || d.unit || '',
+          rawUnit: v.unit || flatUnit,
           rate: (v.rate != null && Number(v.rate) > 0) ? Number(v.rate)
               : (d.rate != null && Number(d.rate) > 0) ? Number(d.rate) : undefined,
         });

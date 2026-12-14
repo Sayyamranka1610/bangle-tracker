@@ -307,6 +307,8 @@ export interface VendorOrder {
   status: VendorStatus;
   notes?: string;
   designs?: VendorDesign[];
+  bangleType?: 'dye_gold' | 'cnc' | 'both';
+  attachedFile?: { name: string; data: string } | null;
   // Phase 1 "📦 Archive": hidden from the active list but kept for analytics.
   // 140 of the 225 production vendor orders carry this.
   archived?: boolean;

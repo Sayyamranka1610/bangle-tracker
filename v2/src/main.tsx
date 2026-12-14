@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import './index.css';
+import './styles/currentApp.css'; // after index.css: the current app's rules win on .p1 screens
 import './lib/install'; // catch the browser's install offer as early as possible
 import App from './App.tsx';
 
