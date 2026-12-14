@@ -144,7 +144,7 @@ function mineHtml(){
   const due=L.filter(x=>x.l.eta&&x.l.eta.date).sort((a,b)=>a.l.eta.date.localeCompare(b.l.eta.date)).map(x=>mineRow(x.l,'Qty '+fmt(x.l.left)+' '+esc(x.l.unit)+' · <span class="'+(x.l.eta.date<inDays(0)?'late':'')+'">🚚 By '+fmtD(x.l.eta.date)+(x.l.eta.date<inDays(0)?' (late)':'')+'</span>',x.i));
   const pipe=L.filter(x=>x.l.pipe).map(x=>mineRow(x.l,'Qty '+fmt(x.l.left)+' '+esc(x.l.unit)+' · <span class="pp">📦 Pipe pending</span>',x.i));
   const rd=(DATA.ready||[]).slice().sort((a,b)=>b.at-a.at).map(l=>mineRow(l,'Qty '+fmt(l.qty)+' '+esc(l.unit)+' · ✅ Ready'+(l.at?', sent '+day(l.at):''),-1));
-  return sec('🚚 To deliver',due)+sec('📦 Pipe pending',pipe)+sec('✅ Ready, not yet received by Siddhi',rd)||'<div class="center"><p>Nothing sent yet.</p></div>';
+  return sec('🚚 To deliver',due)+sec('📦 Pipe pending',pipe)+sec('✅ Ready',rd)||'<div class="center"><p>Nothing sent yet.</p></div>';
 }
 function openLine(i){
   OPEN=i;const l=DATA.lines[i],v=DRAFT[l.key],n=DATA.lines.length,late=l.due&&l.due<TODAY;
