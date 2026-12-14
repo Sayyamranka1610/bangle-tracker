@@ -9,16 +9,17 @@ import { familyOf } from '../lib/familyUtils';
 import { kgDelete, kgPatch, kgPut, KARIGAR_PAGE_URL } from '../lib/karigarDb';
 import {
   DAY, REMIND_DAYS, applyOne, bucketOf, candidates, cap1, editRows, isNumUpd, kRows, linkOf, madeList, num, num2,
-  openRows, options, pendFor, pipeList, pipeTitle, qList, r2, undoDone, updList, vendorStats,
+  etaList, openRows, options, pendFor, pipeList, pipeTitle, todayIN, qList, r2, undoDone, updList, vendorStats,
   type KRow, type KStat, type Similar, type UpdRef,
 } from '../lib/karigarTracker';
 import type { AppData } from '../types';
 import './karigarTracker.css';
 
-type Sub = 'board' | 'review' | 'made' | 'pipe' | 'queue' | 'vo' | 'ai' | 'calls' | 'links';
+type Sub = 'board' | 'review' | 'made' | 'pipe' | 'eta' | 'queue' | 'vo' | 'ai' | 'calls' | 'links';
 
 const SAID = ['Maal bana, update diya', 'Kal bhejega', 'Phone nahi utha', 'Kaarigar kam hain', 'Machine kharab', 'Maal / pipe nahi aaya'];
 const FLAG_TEXT: Record<string, string> = { kam: '👷 Kaarigar kam hain', mach: '🔧 Machine kharab', maal: '📦 Maal / pipe nahi aaya' };
+const dayText = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const shortDate = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -97,6 +98,8 @@ export default function KarigarTracker() {
   const nums = updList(upd).filter(isNumUpd);
   const pipes = pipeList(rows, upd);
   const made = madeList(rows, upd);
+  const etas = etaList(rows, upd);
+  const nLate = etas.filter(x => x.e?.date && x.e.date < todayIN()).length;
   const byKey = useMemo(() => new Map(rows.map(r => [r.key, r])), [rows]);
   const list = Object.values(st).sort((a, b) => b.pcs - a.pcs);
 
@@ -219,7 +222,7 @@ export default function KarigarTracker() {
   const tabs: [Sub, string][] = [
     ['board', '1. Kiske paas kitna kaam'], ['review', `2. Review${nums.length ? ` (${nums.length})` : ''}`],
     ['made', `🏭 Ban gaya${made.length ? ` (${made.length})` : ''}`], ['pipe', `📦 Pipe chahiye${pipes.length ? ` (${pipes.length})` : ''}`],
-    ['queue', '🗓 Kaam ka kram'], ['vo', '3. Vendor order-wise'], ['ai', '4. 🤖 Kisko kya do'], ['calls', '5. Reminder'], ['links', '6. 🔗 Links'],
+    ['eta', `📅 Delivery${nLate ? ` (${nLate} late)` : ''}`], ['queue', '🗓 Kaam ka kram'], ['vo', '3. Vendor order-wise'], ['ai', '4. 🤖 Kisko kya do'], ['calls', '5. Reminder'], ['links', '6. 🔗 Links'],
   ];
 
   function board() {
@@ -383,6 +386,45 @@ export default function KarigarTracker() {
             ))}
           </div>
         ))}
+      </div>
+    );
+  }
+
+  function etaView() {
+    const today = todayIN();
+    const got = etas.filter(x => x.e?.date).sort((a, b) => a.e!.date!.localeCompare(b.e!.date!));
+    const linked = new Set(Object.values(links).filter(l => l?.active).map(l => l.vendor));
+    const none: Record<string, number> = {};
+    etas.filter(x => !x.e && linked.has(x.r.vendor)).forEach(x => { none[x.r.vendor] = (none[x.r.vendor] || 0) + 1; });
+    const silent = Object.entries(none).sort((a, b) => b[1] - a[1]);
+    return (
+      <div className="kg-card">
+        <div style={{ fontWeight: 700, fontSize: 15 }}>📅 Delivery dates</div>
+        <div className="kg-sub">Karigar ne link par jitne din bataye, unse bani tareekh. Late sabse upar. Isse vendor ya customer order <b>nahi badalta</b>.</div>
+        {!got.length && <div className="kg-eff" style={{ marginTop: 10 }}>Abhi kisi ne date nahi di.</div>}
+        {got.map(({ r, e }) => {
+          const diff = Math.round((Date.parse(e!.date!) - Date.parse(today)) / DAY);
+          return (
+            <div key={r.key} className="kg-ib">
+              <Thumb r={r} />
+              <div>
+                <b>{r.vendor} · {pipeTitle(r)}</b> <span className="kg-sub">{r.voId} · baaki {num2(r.left)} {r.unit}</span>
+                <div>
+                  <Chip k={diff < 0 ? 'r' : diff <= 2 ? 'o' : 'g'}>{diff < 0 ? `${-diff} din late` : diff === 0 ? 'Aaj dena hai' : `${diff} din baaki`}</Chip>{' '}
+                  <b>{dayText(e!.date!)}</b>{' '}
+                  <span className="kg-sub">{dayText(new Date((e!.at || 0) + 19800000).toISOString().slice(0, 10))} ko {e!.days} din bola</span>
+                  {!!e!.changes && <> <Chip k="p">date badli {e!.changes} baar{e!.prev ? ` (pehle ${dayText(e!.prev)})` : ''}</Chip></>}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {silent.length > 0 && (
+          <div className="kg-oc">
+            <b>Date abhi nahi di</b> <span className="kg-sub">(jinko link diya hai)</span>
+            {silent.map(([v, n]) => <div key={v} className="kg-sub">{v} — {n} design</div>)}
+          </div>
+        )}
       </div>
     );
   }
@@ -581,7 +623,7 @@ export default function KarigarTracker() {
               <div className="kg-sub">{sd ? `Pichli baar (${new Date(sd.at).toLocaleDateString('en-IN')}) bola: “${sd.text}”` : 'Pehle koi record nahi'}</div>
               <div className="kg-fl">
                 <button className="kg-btn kg-gr" onClick={() => canWrite() && setEntry(s.name)}>✍ Update likho</button>
-                {linkOf(links, s.name) && <Copy label="📋 Reminder copy" text={() => `${cap1(s.name)}\nReminder: kitna maal bana, apne pinned link par bhar do.\n${linkUrl(s.name)}`} />}
+                {linkOf(links, s.name) && <Copy label="📋 Reminder copy" text={() => `${cap1(s.name)}\nReminder: apne pinned link par bhar do — kya ready hai, kiska pipe baaki hai, aur delivery kitne din mein.\n${linkUrl(s.name)}`} />}
               </div>
             </div>
           );
@@ -627,7 +669,7 @@ export default function KarigarTracker() {
     );
   }
 
-  const views: Record<Sub, () => ReactNode> = { board, review, made: madeView, pipe: pipeView, queue, vo: byOrder, ai: suggestions, calls, links: linksView };
+  const views: Record<Sub, () => ReactNode> = { board, review, made: madeView, pipe: pipeView, eta: etaView, queue, vo: byOrder, ai: suggestions, calls, links: linksView };
   const sp = split && candidates(data).find(c => c.code === split.code);
 
   return (

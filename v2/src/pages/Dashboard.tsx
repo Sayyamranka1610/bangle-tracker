@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { formatQtyByUnit } from '../lib/qtyText';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { CO_STAGE_DEFS, type CoStageKey } from '../lib/coStageUtils';
@@ -236,7 +237,7 @@ export default function Dashboard() {
     { n: totals.clients, l: 'Clients' },
     { n: totals.orders, l: 'Orders' },
     { n: totals.items, l: 'Items' },
-    { n: totals.pieces.toLocaleString(), l: 'Pieces' },
+    { n: formatQtyByUnit(totals.qtyByUnit), l: 'Quantity' },
     { n: `${totals.dispatched} / ${totals.items}`, l: 'Dispatched' },
     { n: totals.overdueOrders, l: 'Orders overdue', alert: totals.overdueOrders > 0 },
   ];
@@ -254,7 +255,7 @@ export default function Dashboard() {
       <div className="grid gap-2.5 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
         {tiles.map(t => (
           <div key={t.l} className="bg-white border border-black/10 rounded-xl px-3.5 py-3">
-            <div className={`text-2xl font-bold leading-none ${t.alert ? 'text-red-700' : 'text-[#534AB7]'}`}>{t.n}</div>
+            <div className={`${String(t.n).length > 18 ? 'text-[13px]' : String(t.n).length > 10 ? 'text-base' : 'text-2xl'} font-bold leading-tight ${t.alert ? 'text-red-700' : 'text-[#534AB7]'}`}>{t.n}</div>
             <div className="text-[10px] uppercase tracking-wide text-[#1a1916]/55 mt-1.5">{t.l}</div>
           </div>
         ))}
@@ -318,7 +319,7 @@ export default function Dashboard() {
               <span className="text-xs font-bold text-[#534AB7]">{c.dispatchedPct}%</span>
             </div>
             <div className="text-[11px] text-[#1a1916]/55 mt-0.5">
-              {c.orders.length} order{c.orders.length !== 1 ? 's' : ''} · {c.itemCount} items · {c.pieces.toLocaleString()} pcs
+              {c.orders.length} order{c.orders.length !== 1 ? 's' : ''} · {c.itemCount} items · {formatQtyByUnit(c.qtyByUnit)}
               {c.soonestPromised && ` · due ${c.soonestPromised}`}
             </div>
             <StageBar counts={c.counts} total={c.itemCount} />
@@ -338,7 +339,7 @@ export default function Dashboard() {
             <span className="text-base font-bold text-[#1a1916]">{active.client}</span>
             <span className="text-xs text-[#1a1916]/80">
               {active.phones.length ? `📞 ${active.phones.join(', ')} · ` : ''}
-              {active.itemCount} items · {active.pieces.toLocaleString()} pcs
+              {active.itemCount} items · {formatQtyByUnit(active.qtyByUnit)}
             </span>
             <span className="flex-1" />
             <button onClick={() => setOpenClient(null)}

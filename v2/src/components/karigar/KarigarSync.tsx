@@ -87,7 +87,9 @@ export function KarigarSyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hasLock) return;
     const logged = new Set(kRows(dataRef.current).flatMap(r => (r.holder.kgLog ?? []).map(l => l.id)));
-    updList(upd).filter(x => logged.has(x.id)).forEach(removeUpd);
+    // A delivery promise is finished with once the design has been ticked received.
+    const received = new Set(kRows(dataRef.current).filter(r => r.received).map(r => r.key));
+    updList(upd).filter(x => logged.has(x.id) || (x.u.type === 'eta' && received.has(x.u.key!))).forEach(removeUpd);
   }, [upd, hasLock, removeUpd]);
 
   return <Ctx.Provider value={{ links, upd, setLinks, addUpd, removeUpd, publish }}>{children}</Ctx.Provider>;

@@ -16,7 +16,8 @@ export const REMIND_DAYS = 3;
 
 export interface KLink { vendor: string; active: boolean; createdAt?: number; createdBy?: string; lastSeen?: number }
 export type KLinks = Record<string, KLink>;
-export interface KUpdate { key?: string; n?: number; at?: number; via?: string; by?: string; type?: 'flag' | 'pipe'; flag?: string }
+// 'eta' is a delivery promise from the karigar's page: days they gave and the date that makes.
+export interface KUpdate { key?: string; n?: number; at?: number; via?: string; by?: string; type?: 'flag' | 'pipe' | 'eta'; flag?: string; date?: string; days?: number; changes?: number; prev?: string }
 export type KUpdates = Record<string, Record<string, KUpdate>>;
 export interface UpdRef { b: string; id: string; u: KUpdate }
 
@@ -127,7 +128,17 @@ export const pipeTitle = (r: KRow) => !r.vn || r.vn === 'Default' ? r.code : (r.
 
 export const updList = (upd: KUpdates): UpdRef[] =>
   Object.entries(upd).flatMap(([b, m]) => Object.entries(m ?? {}).filter(([, u]) => !!u).map(([id, u]) => ({ b, id, u })));
-export const isNumUpd = (x: UpdRef) => x.u.type !== 'flag' && x.u.type !== 'pipe';
+export const isNumUpd = (x: UpdRef) => x.u.type !== 'flag' && x.u.type !== 'pipe' && x.u.type !== 'eta';
+
+export const todayIN = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+
+/** Every line still open, with the newest delivery promise for it if there is one. */
+export function etaList(rows: KRow[], upd: KUpdates): { r: KRow; e: KUpdate | null }[] {
+  const latest: Record<string, KUpdate> = {};
+  updList(upd).forEach(({ u }) => { if (u.type === 'eta' && u.key && (!latest[u.key] || (u.at || 0) > (latest[u.key].at || 0))) latest[u.key] = u; });
+  const pend = pendFor(upd);
+  return rows.filter(r => !r.received && r.total > 0 && r.done + (pend[r.key] || 0) < r.total - 1e-9).map(r => ({ r, e: latest[r.key] ?? null }));
+}
 
 export function pendFor(upd: KUpdates): Record<string, number> {
   const m: Record<string, number> = {};
@@ -196,7 +207,7 @@ export const qList = (rows: KRow[], v: string) => openRows(rows).filter(r => r.v
 /** What one karigar's phone link shows. */
 export function buildWork(rows: KRow[], vendor: string) {
   const lines = openRows(rows).filter(r => r.vendor === vendor && showable(r)).sort(qCmp)
-    .map((r, i) => ({ key: r.key, code: r.code, v: r.vn || '', name: r.name, img: r.img, unit: r.unit, total: r2(r.total), done: r2(r.done), seq: i + 1, due: r.due || '' }));
+    .map((r, i) => ({ key: r.key, code: r.code, v: r.vn || '', name: r.name, img: r.img, unit: r.unit, total: r2(r.total), done: r2(r.done), seq: i + 1, due: r.due || '', ra: Math.max(0, ...(r.holder.kgLog ?? []).map(l => l.at || 0)) }));
   return { name: vendor, lines };
 }
 

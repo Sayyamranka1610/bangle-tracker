@@ -21,3 +21,9 @@ export function qtyByUnitText(rows: Row[]): string {
   const parts = Object.keys(q).filter(u => q[u] > 0).sort().map(u => `${q[u]} ${u}`);
   return parts.length ? parts.join(', ') : '0 pcs';
 }
+
+/** "56 jotta, 220 pairs" from totals already counted per unit (current app: formatQtyByUnit). */
+export function formatQtyByUnit(by: Record<string, number>): string {
+  const parts = Object.keys(by).filter(u => by[u] > 0).sort().map(u => `${by[u]} ${u}`);
+  return parts.length ? parts.join(', ') : '0 pcs';
+}

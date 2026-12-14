@@ -28,7 +28,7 @@ export interface DashClient {
   phones: string[];
   orders: DashOrder[];
   itemCount: number;
-  pieces: number;
+  qtyByUnit: Record<string, number>;
   counts: Record<CoStageKey, number>;
   overdueOrders: number;
   soonestPromised: string | null;
@@ -131,14 +131,14 @@ export function buildDashboard(data: AppData, filters: DashFilters = {}): DashCl
 
     if (!byClient.has(o.client)) {
       byClient.set(o.client, {
-        client: o.client, phones: [], orders: [], itemCount: 0, pieces: 0,
+        client: o.client, phones: [], orders: [], itemCount: 0, qtyByUnit: {},
         counts: emptyCounts(), overdueOrders: 0, soonestPromised: null, dispatchedPct: 0,
       });
     }
     const c = byClient.get(o.client)!;
     c.orders.push(dash);
     c.itemCount += dash.items.length;
-    c.pieces += dash.items.reduce((a, i) => a + i.qty, 0);
+    dash.items.forEach(i => { const u = (i.unit || 'pcs').toLowerCase(); c.qtyByUnit[u] = (c.qtyByUnit[u] || 0) + i.qty; });
     dash.items.forEach(i => { c.counts[i.stage]++; });
     if (dash.overdue) c.overdueOrders++;
     if (o.phone && !c.phones.includes(o.phone)) c.phones.push(o.phone);
@@ -161,21 +161,22 @@ export function buildDashboard(data: AppData, filters: DashFilters = {}): DashCl
 }
 
 export interface DashTotals {
-  clients: number; orders: number; items: number; pieces: number;
+  clients: number; orders: number; items: number; qtyByUnit: Record<string, number>;
   dispatched: number; overdueOrders: number; counts: Record<CoStageKey, number>;
 }
 
 export function dashboardTotals(clients: DashClient[]): DashTotals {
   const counts = emptyCounts();
-  let orders = 0, items = 0, pieces = 0, overdueOrders = 0;
+  let orders = 0, items = 0, overdueOrders = 0;
+  const qtyByUnit: Record<string, number> = {};
   clients.forEach(c => {
     orders += c.orders.length;
     items += c.itemCount;
-    pieces += c.pieces;
+    Object.entries(c.qtyByUnit).forEach(([u, n]) => { qtyByUnit[u] = (qtyByUnit[u] || 0) + n; });
     overdueOrders += c.overdueOrders;
     (Object.keys(counts) as CoStageKey[]).forEach(k => { counts[k] += c.counts[k]; });
   });
-  return { clients: clients.length, orders, items, pieces, dispatched: counts.dispatched, overdueOrders, counts };
+  return { clients: clients.length, orders, items, qtyByUnit, dispatched: counts.dispatched, overdueOrders, counts };
 }
 
 export function allTags(data: AppData): string[] {
