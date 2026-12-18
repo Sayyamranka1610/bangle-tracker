@@ -16216,7 +16216,7 @@ const FB_LOCK           = 'https://bangle-tracker-default-rtdb.firebaseio.com/ed
 const FB_ACCESS_REQUEST = 'https://bangle-tracker-default-rtdb.firebaseio.com/accessRequest.json';
 const FB_LIB   = 'https://bangle-tracker-default-rtdb.firebaseio.com/imageLibrary';
 const FB_BACKUPS_ROOT = 'https://bangle-tracker-default-rtdb.firebaseio.com/appDataBackups';
-const LOCK_EXPIRE_MS = 15 * 60 * 1000; // 15 minutes without heartbeat = lock expired (was 5: a sleeping phone / background tab lost its edit access too easily)
+const LOCK_EXPIRE_MS = 5 * 60 * 1000; // 5 minutes without heartbeat = lock expired (a 15-minute trial on 18 Dec made a closed window block everyone too long — reverted)
 
 // ── DATA-LOSS SAFETY NET (added after the Aug 6 2026 incident) ─────────────────
 // An accidental Ctrl+Z jumped to a stale/empty history snapshot, and the app's

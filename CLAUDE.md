@@ -183,7 +183,7 @@ Production-management dashboard for a bangles manufacturing business.
 - Login credentials stored in Firebase `/users.json`
 - Session token kept in `sessionStorage` as `bt_auth`
 - Roles: **Owner** (read-write) vs **Worker** (read-only)
-- **File lock system:** Only one session edits at a time; lock expires after 15 min without heartbeat (`LOCK_EXPIRE_MS = 15 * 60 * 1000`, raised from 5 on 18 Dec 2026; Phase 2 must use the same number)
+- **File lock system:** Only one session edits at a time; lock expires after 5 min without heartbeat (`LOCK_EXPIRE_MS = 5 * 60 * 1000`; a 15-minute trial on 18 Dec 2026 was reverted because a closed window blocked everyone too long; Phase 2 must use the same number)
 - Device ID (`FB_DEVICE_ID`) prevents re-applying own Firebase updates
 
 ### Key Features
@@ -331,7 +331,7 @@ When editing any file included in an app shell (HTML, icons, manifest, CDN URLs)
 ### Concurrency (Bangle Tracker)
 
 - Only one session can write at a time — the edit lock at `/editLock/` enforces this
-- Heartbeat must be maintained or lock expires in 15 minutes. A device that wakes up / returns to the screen re-checks the lock at once, and every cloud save first checks the lock is still ours (`_lockStillMine`)
+- Heartbeat must be maintained or lock expires in 5 minutes. A device that wakes up / returns to the screen re-checks the lock at once, and every cloud save first checks the lock is still ours (`_lockStillMine`)
 - On acquiring lock, always reload data first to pick up remote changes
 
 ---
