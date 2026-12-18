@@ -8774,8 +8774,11 @@ function genVendorOrderId(){
 }
 
 function vendorOrderAlert(vo){
-  // Simple two-state: 'done' = delivered, 'pending' = everything else
-  return (vo.status==='delivered')?'done':'pending';
+  // Simple two-state: 'done' = marked Delivered OR every row ticked received (like a customer
+  // order turning green once everything is dispatched). Display only — nothing is written.
+  if(vo.status==='delivered')return'done';
+  const p=_voRowsProgress(vo);
+  return (p.total>0&&p.received===p.total)?'done':'pending';
 }
 function vendorTotalQty(vo){
   return (vo.designs||[]).reduce((a,d)=>{
@@ -9312,7 +9315,7 @@ function renderAssign(){
   // Same gap as the Pending Order Statement had (fixed in e9d4c72): an
   // archived vendor order was never excluded here either, so it could show
   // up as a target to add brand-new work into even though it's closed.
-  const openVOs=(S.vendorOrders||[]).filter(vo=>!vo.archived&&vo.status!=='delivered'&&vo.status!=='dispatched');
+  const openVOs=(S.vendorOrders||[]).filter(vo=>!vo.archived&&vendorOrderAlert(vo)!=='done'&&vo.status!=='dispatched');
   const rightTab=window._assignRightTab||'new';
   const ls='font-size:11px;font-weight:600;color:#555;display:block;margin-bottom:3px';
   const is='width:100%;box-sizing:border-box;font-size:12px;padding:7px 9px;border-radius:7px;border:1px solid #D0CCF5;color:#222;background:#fff';
@@ -9901,7 +9904,7 @@ function buildVendorStatsBar(){
   const orders=allOrders.filter(o=>!o.archived); // archived vendor orders excluded from live stats — analytics still sees them
   const archivedCount=allOrders.length-orders.length;
   const total=orders.length;
-  const done=orders.filter(o=>o.status==='delivered').length;
+  const done=orders.filter(o=>vendorOrderAlert(o)==='done').length;
   const pending=total-done;
   return`<div class="stats" style="margin-bottom:14px;grid-template-columns:repeat(4,1fr)">
     <div class="stat-card stat-total"><div class="stat-val">${total}</div><div class="stat-lbl">Total Orders</div></div>
@@ -10087,7 +10090,7 @@ function buildVendorOrderCard(vo,vi,archivedView){
   // Status chip colours
   const statusMap={pending:'#888',processing:'#1976D2',in_progress:'#7B3F00',qa:'#6A0DAD',dispatched:'#E65100',delivered:'#2E7D32'};
   const statusLabel={pending:'Pending',processing:'Processing',in_progress:'In Progress',qa:'QA',dispatched:'Dispatched',delivered:'Delivered'};
-  const st=vo.status||'pending';
+  const st=vendorOrderAlert(vo)==='done'?'delivered':(vo.status||'pending'); // all rows received shows as Delivered
   const stColor=archivedView?'#8A8398':(statusMap[st]||'#888');
   const stLabel=statusLabel[st]||st;
   const designTotal=vo.designs.reduce((a,d)=>a+Object.values(d.sizes||{}).reduce((b,v)=>b+(parseInt(v)||0),0),0);
@@ -20867,7 +20870,7 @@ const REMIND_HOUR=9;                       // "next morning" = 9:00 am the day a
 const ro=()=>typeof _readOnly!=='undefined'&&_readOnly;
 const who=()=>(typeof _currentUser!=='undefined'&&_currentUser&&_currentUser.username)||'';
 const find=id=>(S.vendorOrders||[]).find(v=>v.id===id);
-const tracked=vo=>!!(vo&&vo.madeAt&&!vo.sentAt&&!vo.archived&&vo.status!=='delivered');
+const tracked=vo=>!!(vo&&vo.madeAt&&!vo.sentAt&&!vo.archived&&vendorOrderAlert(vo)!=='done');
 const dueAt=vo=>{const d=new Date(vo.madeAt);d.setDate(d.getDate()+1);d.setHours(REMIND_HOUR,0,0,0);return d.getTime();};
 const unsent=()=>(S.vendorOrders||[]).filter(tracked);
 const unsentDue=()=>{const n=Date.now();return unsent().filter(v=>n>=dueAt(v));};

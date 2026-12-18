@@ -1,4 +1,5 @@
 import type { VendorOrder } from '../types';
+import { isVoDone } from './vendorUtils';
 
 // "Sent to vendor / not sent" tracking (Phase 1 7ed1a91). Field names match
 // Phase 1 exactly, since both apps share the same data. Only orders created
@@ -16,7 +17,7 @@ export function markNewVendorOrder(vo: VendorOrder): VendorOrder {
 }
 
 export function isAwaitingSend(vo: VendorOrder): boolean {
-  return !!(vo.madeAt && !vo.sentAt && !vo.archived && (vo.status as string) !== 'delivered');
+  return !!(vo.madeAt && !vo.sentAt && !vo.archived && !isVoDone(vo));
 }
 
 /** PDF file name / print title: VENDOR NAME_VORD-156 */

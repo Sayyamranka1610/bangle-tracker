@@ -7,7 +7,7 @@ import VendorPrintModal from './VendorPrintModal';
 import SendVendorModal from './SendVendorModal';
 import Portal from '../Portal';
 import MobileActions, { type CardAction } from '../split/MobileActions';
-import { voRowsProgress } from '../../lib/vendorUtils';
+import { voRowsProgress, isVoDone } from '../../lib/vendorUtils';
 import { isAwaitingSend, sentWhen, vendorPdfName, type SentVia } from '../../lib/vendorSend';
 import { qtyByUnitText } from '../../lib/qtyText';
 import { exportVendorCSV } from '../../lib/exportUtils';
@@ -58,7 +58,7 @@ export default function VendorOrderRow(p: Props) {
 
   const archived = !!order.archived;
   const designs = order.designs ?? [];
-  const st = order.status || 'pending';
+  const st = isVoDone(order) ? 'delivered' : order.status || 'pending'; // all rows received shows as Delivered
   const known = STATUS[st] ?? { color: '#888888', label: st, pct: 0 };
   const color = archived ? '#8A8398' : known.color;
   const overdue = !!order.deliveryDate && new Date(order.deliveryDate) < new Date() && st !== 'delivered';
