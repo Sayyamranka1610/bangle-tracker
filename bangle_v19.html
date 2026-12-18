@@ -12081,7 +12081,8 @@ function _renderVOImportPickerHTML(vendorName,isExisting,targetVOI){
       byOrder[r.sourceCoId].rows.push({r,idx});
     });
     let freeCount=0;
-    Object.values(byOrder).forEach(og=>{
+    // newest order first (the stored order is not always newest-first, e.g. after a safety restore)
+    Object.values(byOrder).sort((x,y)=>String(y.orderId).localeCompare(String(x.orderId))).forEach(og=>{
       body+=`<div style="margin-bottom:18px">
         <div style="font-size:12px;font-weight:700;color:#534AB7;padding:6px 10px;background:#F0EFFF;border-radius:8px;margin-bottom:8px;letter-spacing:.01em">
           📋 ${esc(og.orderId)} &nbsp;·&nbsp; ${esc(og.clientName)}
