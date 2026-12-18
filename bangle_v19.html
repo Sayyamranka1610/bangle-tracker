@@ -16216,7 +16216,7 @@ const FB_LOCK           = 'https://bangle-tracker-default-rtdb.firebaseio.com/ed
 const FB_ACCESS_REQUEST = 'https://bangle-tracker-default-rtdb.firebaseio.com/accessRequest.json';
 const FB_LIB   = 'https://bangle-tracker-default-rtdb.firebaseio.com/imageLibrary';
 const FB_BACKUPS_ROOT = 'https://bangle-tracker-default-rtdb.firebaseio.com/appDataBackups';
-const LOCK_EXPIRE_MS = 5 * 60 * 1000; // 5 minutes without heartbeat = lock expired
+const LOCK_EXPIRE_MS = 15 * 60 * 1000; // 15 minutes without heartbeat = lock expired (was 5: a sleeping phone / background tab lost its edit access too easily)
 
 // ── DATA-LOSS SAFETY NET (added after the Aug 6 2026 incident) ─────────────────
 // An accidental Ctrl+Z jumped to a stale/empty history snapshot, and the app's
@@ -16545,6 +16545,8 @@ async function fbPush(silent){
   _fb.lastPush = Date.now();
   // Cancel any pending retry — this IS the attempt
   if(_fb._retryTimer){ clearTimeout(_fb._retryTimer); _fb._retryTimer=null; }
+  // Never save over someone who has taken edit access while this device was away.
+  if(_hasLock && !_readOnly && !_isDemoMode() && !(await _lockStillMine())) return;
   try{
     // SAFETY GUARD — see the block above FB_BACKUPS_ROOT for why this exists.
     // Compare what we're about to save against the last state we know is really
@@ -17129,23 +17131,71 @@ function _startLockOwnershipCheck(){
       if(!r.ok) return;
       const lock = await r.json();
       // Lock was deleted or overwritten by another device
-      if(!lock || lock.deviceId !== FB_DEVICE_ID){
-        _hasLock=false;
-        clearInterval(_lockOwnerCheckTimer); _lockOwnerCheckTimer=null;
-        if(_lockHbTimer){ clearInterval(_lockHbTimer); _lockHbTimer=null; }
-        if(_reqWatchTimer){ clearInterval(_reqWatchTimer); _reqWatchTimer=null; }
-        _grantBannerUp=false;
-        const b=document.getElementById('grant-request-banner');
-        if(b) b.remove();
-        const takenBy = lock?.user || 'another user';
-        _lockHolder = takenBy;
-        _setReadOnlyUI(true, takenBy);
-        showToast('🔒 Edit access was taken by '+takenBy+' — you are now read-only','amber');
-        _startLockPolling(false);
-      }
+      if(!lock || lock.deviceId !== FB_DEVICE_ID){ _loseEditAccess(lock); }
     }catch(e){}
   }, 5000);
 }
+
+// This device just found out someone else holds edit access.
+// If it still had changes that never reached the cloud, say so loudly (they are
+// NOT saved anywhere safe) and show what the cloud really has, so nobody keeps
+// working on a screen that will not be saved.
+function _loseEditAccess(lock){
+  if(!_hasLock) return;
+  _hasLock=false;
+  const unsaved = !!(_fb && (_fb.pendingLocal || _fb.pushTimer));
+  if(_lockOwnerCheckTimer){ clearInterval(_lockOwnerCheckTimer); _lockOwnerCheckTimer=null; }
+  if(_lockHbTimer){ clearInterval(_lockHbTimer); _lockHbTimer=null; }
+  if(_reqWatchTimer){ clearInterval(_reqWatchTimer); _reqWatchTimer=null; }
+  _grantBannerUp=false;
+  const b=document.getElementById('grant-request-banner');
+  if(b) b.remove();
+  const takenBy = (lock && lock.user) || 'another user';
+  _lockHolder = takenBy;
+  _setReadOnlyUI(true, takenBy);
+  if(unsaved){
+    try{ clearTimeout(_fb.pushTimer); _fb.pushTimer=null; _fb.pendingLocal=false; }catch(e){}
+    showToast('⚠ Your last change was NOT saved — '+takenBy+' took over editing. Please check this screen and enter the change again once you have edit access.','red',20000);
+    _refreshFromCloud();
+  } else {
+    showToast('🔒 Edit access was taken by '+takenBy+' — you are now read-only','amber');
+  }
+  _startLockPolling(false);
+}
+// Replace what this screen shows with what is really in the cloud.
+async function _refreshFromCloud(){
+  try{
+    const r=await fetch(FB_DATA); if(!r.ok) return;
+    const env=await r.json(); if(!env||typeof env.data!=='string') return;
+    _applyRemoteState(JSON.parse(env.data), env.savedAt);
+  }catch(e){}
+}
+// Is edit access still ours right now? (offline or unreadable = assume yes; the save itself will fail if offline)
+async function _lockStillMine(){
+  try{
+    const r=await fetch(FB_LOCK); if(!r.ok) return true;
+    const lock=await r.json();
+    if(!lock) return true;   // nobody holds it — nothing is being overwritten
+    if(lock.deviceId===FB_DEVICE_ID) return true;
+    const expired=!lock.heartbeat||(Date.now()-new Date(lock.heartbeat).getTime())>LOCK_EXPIRE_MS;
+    if(expired) return true;
+    _loseEditAccess(lock);
+    return false;
+  }catch(e){ return true; }
+}
+// When this device wakes up / comes back to the screen / gets internet again:
+// say "still here" at once and check nobody took over while it was asleep.
+async function _lockWakeCheck(){
+  if(!_hasLock||_readOnly) return;
+  if(!(await _lockStillMine())) return;
+  try{
+    await fetch(FB_LOCK,{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({user:_currentUser?.username||'?',deviceId:FB_DEVICE_ID,lockedAt:new Date().toISOString(),heartbeat:new Date().toISOString()})});
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') _lockWakeCheck(); });
+window.addEventListener('online',_lockWakeCheck);
+window.addEventListener('focus',_lockWakeCheck);
 
 // Device 1: poll /accessRequest.json every 3 s while holding the lock
 function _startRequestWatcher(){
@@ -17505,8 +17555,12 @@ function fbStartListener(){
 
 // ── HOOK INTO EXISTING save() ─────────────────────────────────────────────────
 const _origSave = save;
+let _roWarnAt = 0;
 window.save = function(){
-  if(_readOnly) return; // never write in read-only mode
+  if(_readOnly){ // never write in read-only mode — but never fail silently either
+    if(Date.now()-_roWarnAt>8000){ _roWarnAt=Date.now(); try{ showToast('🔒 Read-only — this change is NOT saved. Press "Take edit access" (or ask '+(_lockHolder||'the editor')+') first.','red',8000); }catch(e){} }
+    return;
+  }
   _origSave();
   fbSchedulePush();
 };

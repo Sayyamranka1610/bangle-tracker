@@ -345,3 +345,7 @@ Owner rule: the new app must LOOK and WORK like the current app (layout, colours
 - Owner clarification (14 Dec): the complaint is about changing the interface or how things work. Useful EXTRAS are welcome. Analytics keeps the current app's sections first, then client leaderboard, most ordered designs, bangle type and a quantity tile, all per unit.
 - Fixed on the way: a vendor order counts as completed only when marked delivered; follow-up list now matches the current app item for item (355 = 355 on live data, checked 14 Dec).
 - Left different on purpose: no Stages button, Inventory or Assign (owner decisions); Audit log has no "Clear log".
+
+## 18 Dec 2026 — edit lock fixes (current app AND Phase 2)
+
+Owner reported a change (order 159 unit, karigar name) that never saved and vanished on another device. Live data and all automatic backups confirmed it never reached the cloud; the edit lock had changed hands between devices (shared login, so devices look alike). Fixes in both apps: lock allowance 5 -> 15 minutes (must stay equal in both apps); a device re-checks the lock the moment it wakes up / returns to the screen / regains internet; current app also checks the lock before every cloud save, shows a red 'NOT saved' message when a device loses edit access with unsaved changes (then reloads the cloud copy), and warns on every attempted edit while read-only instead of dropping it silently. Phase 2 already checked the lock before each save and refused edits without it.

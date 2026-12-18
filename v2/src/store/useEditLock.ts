@@ -105,6 +105,12 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
     lastPoll.current = Date.now();
     void tick(true);
     const timer = setInterval(() => void tick(false), 3000);
+    // A sleeping phone or background tab slows its timers down. On waking, check at
+    // once whether someone took over, and send the "still here" signal straight away.
+    const wake = () => { if (document.visibilityState === 'visible') { lastBeat.current = 0; lastPoll.current = 0; void tick(false); } };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', wake);
     const release = () => {
       if (!mine.current) return;
       // keepalive lets the request finish while the tab is closing
@@ -114,6 +120,9 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
     return () => {
       stopped = true;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('focus', wake);
       window.removeEventListener('beforeunload', release);
       if (mine.current) {
         mine.current = false;

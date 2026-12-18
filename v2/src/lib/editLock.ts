@@ -2,10 +2,11 @@ import { db, PATHS } from './firebase';
 import type { AccessRequest, EditLock, Session } from '../types';
 
 // The edit lock is shared with the current app (bangle_v19.html), so the record
-// shape and the 5-minute expiry must stay identical to it. If either app wrote
+// shape and the 15-minute expiry must stay identical to it (was 5: a sleeping phone or
+// background tab lost its edit access too easily). If either app wrote
 // something the other could not read, both would think they were the only editor.
 
-export const LOCK_EXPIRE_MS = 5 * 60 * 1000;
+export const LOCK_EXPIRE_MS = 15 * 60 * 1000;
 
 export function lockExpired(lock: EditLock | null, now = Date.now()): boolean {
   if (!lock || !lock.heartbeat) return true;
