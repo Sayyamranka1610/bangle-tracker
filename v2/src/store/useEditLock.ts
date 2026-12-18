@@ -34,6 +34,7 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
   const waitingRef = useRef(false);
   const lastPoll = useRef(0);
   const lastBeat = useRef(0);
+  const lastOk = useRef(0); // last time we SAW that the lock is really ours
   const busy = useRef(false);
   const cb = useRef({ setHasLock, beforeGain, onLose, notify });
   useEffect(() => { cb.current = { setHasLock, beforeGain, onLose, notify }; });
@@ -45,6 +46,7 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
     await lockDb.writeLock(s);
     mine.current = true;
     lastBeat.current = Date.now();
+    lastOk.current = Date.now();
     setWait(false);
     setHolder(null);
     cb.current.setHasLock(true);
@@ -74,7 +76,14 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
         if (mine.current) {
           // Holding: notice a take-over, keep the heartbeat, watch for requests.
           const lock = await lockDb.readLock();
-          if (!lock || lock.deviceId !== session!.deviceId) {
+          if (lock && lock.deviceId === session!.deviceId) {
+            lastOk.current = now;
+          } else if (!lockDb.heldByOther(lock, session!.deviceId, now)) {
+            // The lock is simply missing (someone's window closed or signed out) or its owner is long
+            // gone: nobody else claimed it, so the person actually editing takes it back.
+            if (stopped) return;
+            await lockDb.writeLock(session!); lastBeat.current = now; lastOk.current = now;
+          } else {
             const by = lock?.user || 'another user';
             lose(by);
             cb.current.notify(`Edit access was taken by ${by} — you are now read-only`, 'info');
@@ -115,6 +124,8 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
     window.addEventListener('focus', wake);
     const release = (e?: BeforeUnloadEvent) => {
       if (!mine.current) return;
+      // A window that has been asleep may only THINK it holds the lock: release only if ownership was seen in the last 15 s.
+      if (Date.now() - lastOk.current > 15_000) return;
       // Reminder to sign out first. Browsers show only their own standard box, so the
       // same message is also shown on the page.
       if (e) { e.preventDefault(); e.returnValue = 'Please sign out before closing this window.'; }

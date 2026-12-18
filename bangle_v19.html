@@ -16367,6 +16367,7 @@ let _fb = { es: null, lastPush: 0, pushTimer: null, ready: false, pendingLocal: 
 
 let _currentUser      = null;   // {username, role: 'owner'|'member'}
 let _hasLock          = false;  // this tab holds the edit lock
+let _lockOkAt         = 0;      // last time we SAW that the lock is really ours
 let _loggingOut       = false;  // sign-out in progress: nothing may re-create the lock
 let _readOnly         = false;  // this tab is in read-only mode
 let _lockHbTimer      = null;   // heartbeat interval ID
@@ -16471,7 +16472,10 @@ async function doLogout(){
   // acquire it immediately.  _releaseLock() is async — we must await it here,
   // otherwise location.reload() fires before the DELETE request completes.
   if(_hasLock){
-    try{ await fetch(FB_LOCK,{method:'DELETE'}); }catch(e){}
+    try{ // only clear the lock if it is still OURS (a stale window must never clear someone else's)
+      const r0=await fetch(FB_LOCK); const l0=r0.ok?await r0.json():null;
+      if(!l0 || l0.deviceId===FB_DEVICE_ID) await fetch(FB_LOCK,{method:'DELETE'});
+    }catch(e){}
     _hasLock=false;
     // A "still here" message sent a moment earlier can arrive AFTER the delete and bring the
     // lock back to life. Wait briefly, then delete again if the lock is still ours.
@@ -16847,7 +16851,7 @@ async function _tryAcquireLock(){
         })
       });
       const wasReadOnly = _readOnly;
-      _hasLock=true; _readOnly=false; _lockHolder=_currentUser?.username||'?';
+      _hasLock=true; _readOnly=false; _lockHolder=_currentUser?.username||'?'; _lockOkAt=Date.now();
       try{ await fetch(FB_ACCESS_REQUEST,{method:'DELETE'}); }catch(e){}
       _waitingForGrant=false;
       if(_grantPollTimer){clearInterval(_grantPollTimer);_grantPollTimer=null;}
@@ -16943,6 +16947,8 @@ window.addEventListener('beforeunload', function(e){
 });
 window.addEventListener('beforeunload', function(){
   if(!_hasLock) return; // only act if we hold the lock
+  // A window that has been asleep may only THINK it holds the lock. Release only if ownership was confirmed in the last 15 s.
+  if(Date.now()-_lockOkAt>15000) return;
   try{
     // keepalive:true guarantees the request completes even after page unload
     fetch(FB_LOCK, { method:'DELETE', keepalive:true });
@@ -17155,7 +17161,16 @@ function _startLockOwnershipCheck(){
       if(!r.ok) return;
       const lock = await r.json();
       // Lock was deleted or overwritten by another device
-      if(!lock || lock.deviceId !== FB_DEVICE_ID){ _loseEditAccess(lock); }
+      if(lock && lock.deviceId === FB_DEVICE_ID){ _lockOkAt=Date.now(); return; }
+      // Lock is simply MISSING (someone's window closed / signed out and cleared it), or its owner
+      // is long gone: nobody else has claimed it, so this device — the one actually editing — takes it back.
+      const gone = !lock || !lock.heartbeat || (Date.now()-new Date(lock.heartbeat).getTime())>LOCK_EXPIRE_MS;
+      if(gone && !_loggingOut){
+        await fetch(FB_LOCK,{method:'PUT',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({user:_currentUser?.username||'?',deviceId:FB_DEVICE_ID,lockedAt:new Date().toISOString(),heartbeat:new Date().toISOString()})});
+        _lockOkAt=Date.now(); return;
+      }
+      _loseEditAccess(lock);
     }catch(e){}
   }, 5000);
 }
@@ -17319,7 +17334,7 @@ async function takeEditAccess(){
   }catch(e){}
   try{ await fetch(FB_ACCESS_REQUEST,{method:'DELETE'}); }catch(e){}
   const wasReadOnly=_readOnly;
-  _hasLock=true; _readOnly=false; _lockHolder=_currentUser?.username||'?';
+  _hasLock=true; _readOnly=false; _lockHolder=_currentUser?.username||'?'; _lockOkAt=Date.now();
   _waitingForGrant=false;
   if(_grantPollTimer){clearInterval(_grantPollTimer);_grantPollTimer=null;}
   if(_lockPollTimer){clearInterval(_lockPollTimer);_lockPollTimer=null;}
