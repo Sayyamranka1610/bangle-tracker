@@ -80,6 +80,8 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
             cb.current.notify(`Edit access was taken by ${by} — you are now read-only`, 'info');
             return;
           }
+          // (stopped / not ours any more = signing out: never bring the lock back to life)
+          if (stopped || !mine.current) return;
           if (now - lastBeat.current >= 60_000) { await lockDb.writeLock(session!); lastBeat.current = now; }
           const req = await lockDb.readRequest();
           setIncoming(req && req.status === 'pending' && req.toDevice === session!.deviceId ? req : null);

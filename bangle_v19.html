@@ -16367,6 +16367,7 @@ let _fb = { es: null, lastPush: 0, pushTimer: null, ready: false, pendingLocal: 
 
 let _currentUser      = null;   // {username, role: 'owner'|'member'}
 let _hasLock          = false;  // this tab holds the edit lock
+let _loggingOut       = false;  // sign-out in progress: nothing may re-create the lock
 let _readOnly         = false;  // this tab is in read-only mode
 let _lockHbTimer      = null;   // heartbeat interval ID
 let _lockPollTimer    = null;   // read-only: auto-expiry poll
@@ -16457,6 +16458,7 @@ async function doLogin(){
 }
 
 async function doLogout(){
+  _loggingOut = true;   // from now on nothing (heartbeat, wake-up check) may write the lock again
   // Stop all timers first so nothing fires during async cleanup
   if(_lockHbTimer){ clearInterval(_lockHbTimer); _lockHbTimer=null; }
   if(_lockPollTimer){ clearInterval(_lockPollTimer); _lockPollTimer=null; }
@@ -16471,6 +16473,13 @@ async function doLogout(){
   if(_hasLock){
     try{ await fetch(FB_LOCK,{method:'DELETE'}); }catch(e){}
     _hasLock=false;
+    // A "still here" message sent a moment earlier can arrive AFTER the delete and bring the
+    // lock back to life. Wait briefly, then delete again if the lock is still ours.
+    try{
+      await new Promise(r=>setTimeout(r,600));
+      const r2=await fetch(FB_LOCK); const l2=r2.ok?await r2.json():null;
+      if(l2 && l2.deviceId===FB_DEVICE_ID) await fetch(FB_LOCK,{method:'DELETE'});
+    }catch(e){}
   }
   // Also clear any pending access request so the next sign-in starts clean
   try{ await fetch(FB_ACCESS_REQUEST,{method:'DELETE'}); }catch(e){}
@@ -17217,8 +17226,9 @@ async function _lockStillMine(){
 // When this device wakes up / comes back to the screen / gets internet again:
 // say "still here" at once and check nobody took over while it was asleep.
 async function _lockWakeCheck(){
-  if(!_hasLock||_readOnly) return;
+  if(!_hasLock||_readOnly||_loggingOut) return;
   if(!(await _lockStillMine())) return;
+  if(!_hasLock||_readOnly||_loggingOut) return;   // signed out while we were checking
   try{
     await fetch(FB_LOCK,{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({user:_currentUser?.username||'?',deviceId:FB_DEVICE_ID,lockedAt:new Date().toISOString(),heartbeat:new Date().toISOString()})});
