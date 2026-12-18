@@ -17162,6 +17162,7 @@ function _loseEditAccess(lock){
   _lockHolder = takenBy;
   _setReadOnlyUI(true, takenBy);
   if(unsaved){
+    _rescueDownload();   // keep the unsaved work in a file BEFORE the screen is replaced by the cloud copy
     try{ clearTimeout(_fb.pushTimer); _fb.pushTimer=null; _fb.pendingLocal=false; }catch(e){}
     showToast('⚠ Your last change was NOT saved — '+takenBy+' took over editing. Please check this screen and enter the change again once you have edit access.','red',20000);
     _refreshFromCloud();
@@ -17169,6 +17170,21 @@ function _loseEditAccess(lock){
     showToast('🔒 Edit access was taken by '+takenBy+' — you are now read-only','amber');
   }
   _startLockPolling(false);
+}
+// Safety net: when edits cannot be saved, put the whole screen (with those edits) into a
+// file in Downloads, so no work is ever lost for good. At most once every 10 minutes.
+let _rescueAt=0;
+function _rescueDownload(){
+  try{
+    if(Date.now()-_rescueAt<600000) return; _rescueAt=Date.now();
+    const data={_meta:{version:'v12',exportedAt:new Date().toISOString(),orders:S.orders.length,note:'UNSAVED CHANGES rescue copy'},
+      state:{...S,openOrders:[...S.openOrders],openClients:[...S.openClients],openDesignStages:[...(S.openDesignStages||[])]}};
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+    a.download='bangle_UNSAVED_changes_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    showToast('💾 A copy of your unsaved work was saved to Downloads (bangle_UNSAVED_changes…). Keep it until the change is re-entered.','amber',15000);
+  }catch(e){}
 }
 // Replace what this screen shows with what is really in the cloud.
 async function _refreshFromCloud(){
@@ -17566,6 +17582,7 @@ const _origSave = save;
 let _roWarnAt = 0;
 window.save = function(){
   if(_readOnly){ // never write in read-only mode — but never fail silently either
+    _rescueDownload();
     if(Date.now()-_roWarnAt>8000){ _roWarnAt=Date.now(); try{ showToast('🔒 Read-only — this change is NOT saved. Press "Take edit access" (or ask '+(_lockHolder||'the editor')+') first.','red',8000); }catch(e){} }
     return;
   }
