@@ -16917,6 +16917,14 @@ async function _releaseLock(){
 // Uses fetch with keepalive:true — specifically designed to send a request even
 // as the page is unloading (tab close, browser close, navigation away).
 // This means Person A closing the tab immediately frees the lock for Person B.
+// Reminder: whoever is editing should sign out first, so the next person gets edit access at once.
+// (Browsers only show their own standard "Leave site?" box — the wording cannot be changed —
+// so the same message is also shown on the page.)
+window.addEventListener('beforeunload', function(e){
+  if(!_hasLock||_readOnly||!_currentUser||_isDemoMode()) return;
+  e.preventDefault(); e.returnValue='Please sign out before closing this window.';
+  try{ showToast('👋 Please press Sign out before closing this window — then the next person can edit straight away.','amber',12000); }catch(_){}
+});
 window.addEventListener('beforeunload', function(){
   if(!_hasLock) return; // only act if we hold the lock
   try{

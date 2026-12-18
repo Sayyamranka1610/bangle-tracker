@@ -111,8 +111,12 @@ export function useEditLock({ session, setHasLock, beforeGain, onLose, notify }:
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     window.addEventListener('focus', wake);
-    const release = () => {
+    const release = (e?: BeforeUnloadEvent) => {
       if (!mine.current) return;
+      // Reminder to sign out first. Browsers show only their own standard box, so the
+      // same message is also shown on the page.
+      if (e) { e.preventDefault(); e.returnValue = 'Please sign out before closing this window.'; }
+      cb.current.notify('Please press Sign out before closing this window — then the next person can edit straight away.', 'info');
       // keepalive lets the request finish while the tab is closing
       void fetch('https://bangle-tracker-default-rtdb.firebaseio.com/editLock.json', { method: 'DELETE', keepalive: true });
     };
