@@ -16545,8 +16545,15 @@ async function fbPush(silent){
   _fb.lastPush = Date.now();
   // Cancel any pending retry — this IS the attempt
   if(_fb._retryTimer){ clearTimeout(_fb._retryTimer); _fb._retryTimer=null; }
+  // A screen without edit access must NEVER write to the cloud — its copy may be old and would
+  // overwrite the real editor's work (a read-only screen was seen doing exactly this).
+  if(!_isDemoMode() && (_readOnly || !_hasLock)){
+    _fb.pendingLocal=false;
+    if(_fb._retryTimer){ clearTimeout(_fb._retryTimer); _fb._retryTimer=null; }
+    return;
+  }
   // Never save over someone who has taken edit access while this device was away.
-  if(_hasLock && !_readOnly && !_isDemoMode() && !(await _lockStillMine())) return;
+  if(!_isDemoMode() && !(await _lockStillMine())) return;
   try{
     // SAFETY GUARD — see the block above FB_BACKUPS_ROOT for why this exists.
     // Compare what we're about to save against the last state we know is really
