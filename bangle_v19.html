@@ -4786,6 +4786,7 @@ function markDesignComplete(oi,di){
     design.karigarReceived=false;
     design.platingReceived=false;
     delete design.dispatchedAt;
+    _syncVOAllStagesForCOHolder(order.id,design.id,null);
     save();
     render();
     showToast(`↩️ "${label}" un-marked — back to pending`,'red',3500);
@@ -4813,6 +4814,7 @@ function markDesignComplete(oi,di){
   // tracking, so we genuinely don't know how long each stage took — better to
   // leave that stage breakdown blank than fabricate it.
   if(!design.dispatchedAt)design.dispatchedAt=Date.now();
+  _syncVOAllStagesForCOHolder(order.id,design.id,null);
   histPush();
   save();
   render();
@@ -4839,6 +4841,7 @@ function markVarietyDone(oi,di,vi){
     delete v.dispatchedAt;
     // Note: stage ticks are NOT cleared on undo — only the dispatch status resets
   }
+  if(v.done)_syncVOAllStagesForCOHolder(S.orders[oi].id,S.orders[oi].designs[di].id,v.id||null);
   save();render();
   showToast(v.done?'✅ Variety dispatched':'↩️ Variety marked pending',v.done?'green':'red',2500);
 }
@@ -11626,18 +11629,22 @@ function toggleVORowReceived(vi, di, vri){
 // only ever remember ONE of pipe/karigar/plating at a time even though a CO
 // row genuinely has all three relationships running at once.
 function _findVORowsForCOHolder(orderId,designId,varietyId,stage){
+  // Asks the same question the other direction asks (_findCOHoldersForVORow), so a tick
+  // that travels vendor → customer always travels customer → vendor too.
   const out=[];
+  const order=(S.orders||[]).find(o=>o.id===orderId);
+  const d=order&&(order.designs||[]).find(x=>x.id===designId);
+  const target=d&&(varietyId?(d.varieties||[]).find(v=>v.id===varietyId):d);
+  if(!target)return out;
   (S.vendorOrders||[]).forEach((vo,vi)=>{
     if((vo.type||'karigar')!==stage)return;
     (vo.designs||[]).forEach((vd,di)=>{
-      const varieties=vd.varieties||[];
-      if(!varieties.length){
-        const inSources=(vd.sources||[]).some(s=>s.orderDbId===orderId&&s.designId===designId&&(s.varietyId||null)===(varietyId||null));
-        const legacyMatch=!(vd.sources&&vd.sources.length)&&vd.sourceCoId===orderId;
-        if(inSources||legacyMatch)out.push({vo,vi,vd,di,vri:-1,holder:vd});
-      } else {
-        varieties.forEach((vv,vvi)=>{ if(vv.sourceCoId===orderId)out.push({vo,vi,vd,di,vri:vvi,holder:vv}); });
-      }
+      const vars=vd.varieties||[];
+      // same flat test as _voRowsProgress / the vendor order screen
+      const isFlat=!vars.length||(vars.length===1&&!(vars[0].name&&vars[0].name.trim()&&vars[0].name.trim().toLowerCase()!=='default'));
+      (isFlat?[[vd,-1]]:vars.map((v,i)=>[v,i])).forEach(([holder,vri])=>{
+        if(_findCOHoldersForVORow(vd,holder).includes(target))out.push({vo,vi,vd,di,vri,holder});
+      });
     });
   });
   return out;
@@ -11646,13 +11653,26 @@ function _findVORowsForCOHolder(orderId,designId,varietyId,stage){
 // vendor-order row (its sources[], or its older single sourceCoId).
 function _findCOHoldersForVORow(vd,holder){
   const out=[];
+  const add=x=>{if(x&&!out.includes(x))out.push(x);};
   if(holder.sources&&holder.sources.length){
-    holder.sources.forEach(s=>{ const found=_voSourceHolder(s); if(found)out.push(found.holder); });
-  } else if(holder.sourceCoId){
-    const order=(S.orders||[]).find(o=>o.id===holder.sourceCoId);
-    const match=order&&(order.designs||[]).find(d=>(d.code||'').trim()===(vd.code||'').trim());
-    if(match)out.push(match);
+    holder.sources.forEach(s=>{ const found=_voSourceHolder(s); if(found)add(found.holder); });
+    return out;
   }
+  const isVariety=holder!==vd;
+  // a variety row (or a single "Default" variety) may keep its link on the design instead
+  const own=holder.sourceCoId||(!isVariety&&(vd.varieties||[]).length===1?vd.varieties[0].sourceCoId:'');
+  let links=[];
+  if(own||vd.sourceCoId)links=[{orderDbId:own||vd.sourceCoId}];
+  else if(isVariety)links=vd.sources||[];
+  const code=(vd.code||'').trim(), name=(holder.name||'').trim().toLowerCase();
+  links.forEach(l=>{
+    const order=(S.orders||[]).find(o=>o.id===l.orderDbId); if(!order)return;
+    const d=(order.designs||[]).find(x=>l.designId&&x.id===l.designId)||(order.designs||[]).find(x=>(x.code||'').trim()===code);
+    if(!d)return;
+    const coFlat=order.bangleType==='cnc'||d.bangleType==='cnc'||!(d.varieties||[]).length||_hasOnlyDefault(d);
+    if(!isVariety||coFlat)add(d);
+    else add((d.varieties||[]).find(v=>(v.name||'').trim().toLowerCase()===name));
+  });
   return out;
 }
 // CO side ticked/unticked → re-check every linked vendor-order row of that
@@ -11805,6 +11825,23 @@ function _siblingCOHoldersOnSameVORow(orderId,designId,varietyId,stage){
 // toggleCOStageRcvd: marks pipe material, karigar finished piece, or plating
 // as received/pending.
 //   stage = 'pipe' | 'karigar' | 'plating'
+// After the customer side changes Pipe/Karigar/Plating ticks in one go (Dispatch buttons),
+// carry the same state to the linked vendor-order rows.
+function _syncVOAllStagesForCOHolder(orderId,designId,varietyId){
+  const order=(S.orders||[]).find(o=>o.id===orderId);
+  const d=order&&(order.designs||[]).find(x=>x.id===designId);
+  const target=d&&(varietyId?(d.varieties||[]).find(v=>v.id===varietyId):d);
+  if(!target)return;
+  [['pipe','pipeReceived'],['karigar','karigarReceived'],['plating','platingReceived']].forEach(([stage,field])=>{
+    const on=!!target[field];
+    _findVORowsForCOHolder(orderId,designId,varietyId,stage).forEach(({vd,holder})=>{
+      // only move in the direction this customer row moved, so dispatching never unticks anything
+      const want=on&&_findCOHoldersForVORow(vd,holder).every(x=>!!x[field]);
+      if(on&&want&&!holder.received){holder.received=true;holder.receivedAt=Date.now();}
+      else if(!on&&holder.received){holder.received=false;delete holder.receivedAt;}
+    });
+  });
+}
 function toggleCOStageRcvd(oi,di,vri,stage){
   const order=S.orders[oi]; if(!order)return;
   const d=order.designs[di]; if(!d)return;
