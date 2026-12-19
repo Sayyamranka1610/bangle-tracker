@@ -16248,7 +16248,7 @@ loadImagesFromIDB().then(()=>{
 // ══════════════════════════════════════════════════════════════════════════════
 // ─────────────────────────────────────────────────────────────────────────────
 // CREDENTIALS  (edit here + git push to change password)
-const _AUTH = { u: 'Siddhi09', p: 'siddhi' };
+const _AUTH = { u: 'Siddhi09' }; // name only, for the login list. No password is kept in the code.
 
 // FIREBASE CONFIG
 const FB_DATA  = 'https://bangle-tracker-default-rtdb.firebaseio.com/appData.json';
@@ -16451,7 +16451,7 @@ async function doLogin(){
   try{
     const r = await fetch(FB_USERS);
     if(r.ok){ const d=await r.json(); if(Array.isArray(d)&&d.length) fbUsers=d; }
-  }catch(e){ /* network error — use hardcoded fallback */ }
+  }catch(e){ /* network error — handled below */ }
 
   // 2. Validate credentials
   let session = null;
@@ -16459,24 +16459,10 @@ async function doLogin(){
     const found = fbUsers.find(x=>x.username===u && x.password===p);
     if(found) session = {username:found.username, role:found.role||'member'};
   }
-  // Fallback: hardcoded owner credentials (backward compat)
-  if(!session && u===_AUTH.u && p===_AUTH.p){
-    session = {username:u, role:'owner'};
-    // First-time: seed the users list in Firebase
-    if(!fbUsers){
-      try{
-        await fetch(FB_USERS,{
-          method:'PUT',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify([{id:'u_'+Date.now(),username:u,password:p,role:'owner',createdAt:new Date().toISOString()}])
-        });
-      }catch(e){}
-    }
-  }
-
   if(btn){ btn.disabled=false; btn.textContent='Sign in →'; }
 
   if(!session){
-    err.textContent='Incorrect username or password';
+    err.textContent=fbUsers?'Incorrect username or password':'Cannot check the password — please check your internet and try again';
     err.classList.add('show');
     card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
     return;
@@ -17076,8 +17062,7 @@ async function doMyPasswordChange(){
   // Verify current password against Firebase
   const users=window._fbUsers||[];
   const me=users.find(u=>u.username===_currentUser?.username);
-  const correctPw=me?me.password:_AUTH.p; // fallback to hardcoded if not in Firebase
-  if(cur!==correctPw){openMyPasswordModal('Current password is incorrect.');return;}
+  if(!me||cur!==me.password){openMyPasswordModal('Current password is incorrect.');return;}
   // Update in Firebase
   const updated=users.map(u=>u.username===_currentUser?.username?{...u,password:nw}:u);
   try{
