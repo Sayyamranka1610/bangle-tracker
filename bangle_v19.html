@@ -5431,7 +5431,7 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
       const allStagesDone=(d.stages||[]).length>0&&(d.stages||[]).every(st=>st.status==='done');
       const flatDone=!!d.done||allStagesDone;
       const tickSty=flatDone?'background:#E1F5EE;color:#0F6E56;border-color:#9FE1CB':'background:#FCEBEB;color:#C0392B;border-color:#F5A0A0';
-      tbody+='<tr style="background:#fff;border-left:'+(d.onHold?'4px solid #FF9800':(flatDone?'4px solid #4CAF50':'4px solid transparent'))+'">'
+      tbody+='<tr style="background:'+(flatDone||d.dispatchedToClient?'#F0FFF4':'#fff')+';border-left:'+(d.onHold?'4px solid #FF9800':(flatDone||d.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'">'
         +'<td>'
           +'<div style="display:flex;flex-direction:column;gap:3px">'
             +badgeHtml(al)
@@ -5521,7 +5521,7 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
           +' onkeydown="handleQtyTabKey(event,'+oi+','+di+','+vi+','+szI+')"'
           +' tabindex="0"></td>'
         ).join('');
-        tbody+='<tr style="background:#FAFAFF;border-left:'+(v.onHold?'4px solid #FF9800':(v.done?'4px solid #4CAF50':'4px solid transparent'))+'" data-di="'+di+'" data-vi="'+vi+'">'
+        tbody+='<tr style="background:'+(v.done||v.dispatchedToClient?'#F0FFF4':'#FAFAFF')+';border-left:'+(v.onHold?'4px solid #FF9800':(v.done||v.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'" data-di="'+di+'" data-vi="'+vi+'">'
           +'<td style="padding-left:22px">'
             +'<span style="color:#AFA9EC;margin-right:4px;font-size:13px">└</span>'
             +'<input class="variety-name-inp" value="'+esc(v.name||'Variety '+(vi+1))+'"'
