@@ -6290,12 +6290,25 @@ function archiveOrder(oi){
   try{fbPushNow();}catch(e){}
   showToast('📦 '+order.orderId+' archived — still counted in analytics','green');
 }
+// Restoring from the archive: stay on the archive list, at the same place, so the next
+// archived order moves up into the gap and can be restored straight away.
+function _renderKeepingPlace(doRender){
+  const ev=window.event;
+  const card=ev&&ev.target&&ev.target.closest&&ev.target.closest('.order-card');
+  const bar=document.querySelector('.save-bar');
+  let y=window.scrollY;
+  // if the restored card was opened and scrolled into, go back up to where that card began
+  if(card)y=Math.min(y,Math.max(0,card.getBoundingClientRect().top+y-(bar?bar.offsetHeight:0)-8));
+  doRender();
+  void document.documentElement.scrollHeight;
+  window.scrollTo({top:y,behavior:'instant'});
+  requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}));
+}
 function restoreOrder(oi){
   const order=S.orders[oi]; if(!order)return;
   delete order.archived; delete order.archivedAt;
   audit('Restore order',`Order ${order.orderId} (${order.client}) restored from archive`);
-  S.orderViewMode='active';
-  save(); render();
+  _renderKeepingPlace(()=>{save(); render();});
   try{fbPushNow();}catch(e){}
   showToast('↩ '+order.orderId+' restored to active orders','green');
 }
@@ -10519,8 +10532,7 @@ function restoreVendorOrder(vi){
   const vo=S.vendorOrders[vi]; if(!vo)return;
   delete vo.archived; delete vo.archivedAt;
   audit('VendorOrder',`Restored vendor order ${vo.orderId} (${vo.vendor}) from archive`);
-  S.vendorViewMode='active';
-  save(); renderVendorOrders();
+  _renderKeepingPlace(()=>{save(); renderVendorOrders();});
   try{fbPushNow();}catch(e){}
   showToast('↩ '+vo.orderId+' restored to active vendor orders','green');
 }
