@@ -118,6 +118,8 @@ This file is the **linking bridge** between the current app (Phase 1) and Phase 
 | 72 | **Bug fix: Karigar/Pipe/Plating received ticks two-way between vendor and customer orders.** Customer-to-vendor now works for single-Default-variety vendor rows and for variety rows linked on the design; both lookups use one rule; Dispatch / undo Dispatch now updates the vendor rows too (dispatch never unticks). Port the same to v2. | Pending |  |
 | 73 | **Restoring an archived customer or vendor order stays on the Archived list at the same scroll position (owner request).** No jump to Active; the next archived order moves into the gap. | Pending |  |
 | 74 | **Customer order design rows turn faded green once dispatched, like received vendor rows (owner request).** Flat and variety rows. | Pending |  |
+| 75 | **Karigar Review list hides messages for lines already marked received (also delivered/archived vendor orders); messages stay stored.** | Pending |  |
+| 76 | **Size warning only when there are photos to move out; separate one-time warning near the 10 MB limit.** | Pending |  |
 
 ---
 

@@ -1750,6 +1750,12 @@ async function loadImagesFromIDB(){
 // Silently uploads any base64 images in state to Cloudflare R2 and replaces
 // them with permanent cloud URLs. Runs automatically after loadImagesFromIDB
 // injects IDB data — no user action needed. Safe to call multiple times.
+// photos still embedded in the data itself (the only thing _autoMigrateToR2 can move)
+function _hasInlinePhotos(){
+  const inline=img=>img&&typeof img.data==='string'&&img.data.startsWith('data:');
+  const inDesigns=list=>(list||[]).some(o=>((o&&o.designs)||[]).some(d=>(d.images||[]).some(inline)||(d.varieties||[]).some(v=>(v.images||[]).some(inline))));
+  return inDesigns(S.orders)||inDesigns(S.vendorOrders)||(S.stockItems||[]).some(it=>(it.images||[]).some(inline));
+}
 async function _autoMigrateToR2(){
   if(!R2_WORKER_URL||!R2_UPLOAD_KEY) return;
   if(_readOnly) return; // never write from a read-only device
@@ -16642,11 +16648,18 @@ async function fbPush(silent){
     });
     // Guard: if payload is very large (>5 MB), Firebase will likely reject it and
     // changes will be lost. Trigger R2 migration immediately to reduce size.
-    if(payload.length > 5000000 && !window._r2MigPending && !_readOnly){
+    // Only when there really are photos inside the file to move out. Without this check the
+    // warning repeated on every save once order rows alone passed 5 MB.
+    if(payload.length > 5000000 && !window._r2MigPending && !_readOnly && _hasInlinePhotos()){
       const mbSize = (payload.length/1024/1024).toFixed(1);
       showToast('⚠️ Data file is '+mbSize+' MB — uploading photos to cloud to reduce size (this may take a minute)…','orange',15000);
       window._r2MigPending=true;
       setTimeout(()=>{ window._r2MigPending=false; _autoMigrateToR2(); }, 200);
+    }
+    // The real limit is 10 MB for the data string: say so once, well before it is reached.
+    if(dataStr.length > 8000000 && !window._bigDataWarned){
+      window._bigDataWarned=true;
+      showToast('⚠️ Data is '+(dataStr.length/1000000).toFixed(1)+' MB of the 10 MB limit — old data needs to be moved out soon','orange',15000);
     }
     const r = await fetch(FB_DATA, {
       method : 'PUT',
@@ -21186,7 +21199,9 @@ function etaByKey(){const m={};updList().forEach(x=>{if(x.u.type==='eta'&&(!m[x.
 const todayIN=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 function etaList(){const m=etaByKey(),pend=pendFor();return rows().filter(r=>!r.received&&r.total>0&&r.done+(pend[r.key]||0)<r.total-1e-9).map(r=>({r,e:m[r.key]||null}));}
 const nLate=()=>etaList().filter(x=>x.e&&x.e.date<todayIN()).length;
-const nReview=()=>updList().filter(isNum).length;
+// a line already marked received has nothing left to review (the karigar's message stays stored; it returns if the tick is removed)
+function reviewList(){const got=new Set(rows().filter(r=>r.received).map(r=>r.key));const shut=new Set((S.vendorOrders||[]).filter(v=>v&&(v.archived||v.status==='delivered')).map(v=>String(v.id)));return updList().filter(x=>isNum(x)&&!got.has(x.u.key)&&!shut.has(String(x.u.key||'').split('|')[0]));}
+const nReview=()=>reviewList().length;
 const pipeList=()=>updList().filter(x=>x.u.type==='pipe').map(x=>({...x,r:rowByKey(x.u.key)})).filter(x=>x.r&&!x.r.received&&x.r.left>0).sort((a,b)=>(a.u.at||0)-(b.u.at||0));
 const showable=r=>!r.issue||r.issue==='photo';   // a missing photo no longer hides a line
 const meta=()=>{if(!S.kgMeta)S.kgMeta={said:{}};if(!S.kgMeta.said)S.kgMeta.said={};return S.kgMeta;};
@@ -21311,7 +21326,7 @@ async function approve(b,id){
 }
 async function approveVendor(v){
   if(!canWrite())return;
-  const items=updList().filter(isNum).filter(x=>{const r=rowByKey(x.u.key);return r&&r.vendor===v;});
+  const items=reviewList().filter(x=>{const r=rowByKey(x.u.key);return r&&r.vendor===v;});
   let ok=0,bad=[],done=[];
   const results=batch(()=>items.map(x=>({x,res:applyOne(x,null)})));
   for(const {x,res} of results){if(res.ok){ok++;await removeUpd(x);if(res.completed)done.push(res.r.code);}else bad.push((res.r?res.r.code:'?')+': '+res.msg);}
@@ -21506,7 +21521,7 @@ function vBoard(){
   return h+'</div>';
 }
 function vReview(){
-  const items=updList();const nums=items.filter(isNum),flags=items.filter(x=>x.u.type==='flag');
+  const items=updList();const nums=reviewList(),flags=items.filter(x=>x.u.type==='flag');
   let h='<div class="kg-card"><div style="font-weight:700;font-size:15px">📥 Updates review — pehle aap dekho, phir hi app mein lagega</div><div class="kg-sub">Karigar ke link se aaye aur caller ke likhe — <b>dono</b> yahin aate hain. Ye sirf tracker ka hisaab hai — vendor / customer order kabhi apne aap nahi badalta. Number galat lage to box mein badal ke "Sahi hai" dabao.</div>';
   if(!nums.length&&!flags.length)h+='<div class="kg-eff" style="margin-top:10px">Abhi kuch review ke liye nahi hai.</div>';
   flags.forEach(x=>{const v=LINKS[x.b]?LINKS[x.b].vendor:'?';const t={kam:'👷 Kaarigar kam hain',mach:'🔧 Machine kharab',maal:'📦 Maal / pipe nahi aaya'}[x.u.flag]||x.u.flag;
