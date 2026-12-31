@@ -4131,7 +4131,8 @@ function orderAlert(order){
 function orderPct(order){
   const c=_coOrderStageCounts(order);
   const total=Object.values(c).reduce((a,b)=>a+b,0);
-  return total?Math.round(c.dispatched/total*100):0;
+  const live=total-c.notSent; // rows marked Not sending are closed, nothing left to do on them
+  return total?(live?Math.round(c.dispatched/live*100):100):0;
 }
 function designQty(d){
   if(d.varieties&&d.varieties.length>0)
@@ -4852,6 +4853,48 @@ function markVarietyDone(oi,di,vi){
   showToast(v.done?'✅ Variety dispatched':'↩️ Variety marked pending',v.done?'green':'red',2500);
 }
 
+// ── NOT SENDING: a row that was ordered but will not be made or sent ──
+function _notSentBadge(r){
+  if(!r.notSent)return'';
+  const t=esc(r.notSent.reason||'Not sending');
+  return '<div title="Not sending: '+t+'" style="display:inline-block;vertical-align:middle;font-size:10px;line-height:1.2;font-weight:700;color:#BF360C;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px">🚫 '+t+'</div>';
+}
+// reason sits on the same top line as the vendor order badge
+function _topLine(vo,r){return r.notSent?'<div style="display:flex;gap:4px;align-items:center">'+vo+_notSentBadge(r)+'</div>':vo;}
+function _notSentBtn(oi,di,vi,on){
+  return '<button class="icon-btn sm no-print" style="'+(on?'background:#EF6C00;color:#fff;border-color:#EF6C00':'color:#BF360C;border-color:#FFCC80')+'" title="'+(on?'Undo: make it pending again':'Not sending')+'" onclick="toggleNotSending('+oi+','+di+','+vi+')">'+(on?'↩':'⊘')+'</button>';
+}
+function toggleNotSending(oi,di,vi){
+  if(_readOnly){showToast('🔒 Read-only: cannot change','red',3000);return;}
+  const order=S.orders[oi],d=order&&order.designs[di];if(!d)return;
+  const r=vi>=0?(d.varieties||[])[vi]:d;if(!r)return;
+  const label=(d.code||d.name||'Design')+(vi>=0?' / '+(r.name||''):'');
+  if(r.notSent){
+    delete r.notSent;audit('Not sending removed',order.orderId+' › '+label);save();render();
+    showToast('↩️ "'+label+'" is pending again','red',3000);return;
+  }
+  const onVO=(_buildVOPresenceMap()[order.id+'|'+(d.code||'')+'|'+(vi>=0?(r.name||''):'__flat__')]||[]).length>0;
+  const m=document.createElement('div');m.id='ns-pop';
+  m.style.cssText='position:fixed;inset:0;background:rgba(20,16,50,.6);z-index:3000;display:flex;align-items:center;justify-content:center;padding:14px';
+  m.innerHTML='<div style="background:#fff;border-radius:14px;padding:16px;max-width:420px;width:100%">'
+    +'<div style="font-weight:800;font-size:16px;color:#3C3489">Not sending: '+esc(label)+'</div>'
+    +'<div style="font-size:12px;color:#777;margin:3px 0 10px">'+esc(order.client||'')+' ('+esc(order.orderId||'')+')</div>'
+    +(onVO?'<div style="font-size:12px;background:#FFF8E1;border:1px solid #FFD54F;border-radius:8px;padding:8px;margin-bottom:10px">This design is also on a karigar order. That order does not change.</div>':'')
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+['Not made','Customer cancelled','Design not available'].map(t=>'<button type="button" class="sm ns-q">'+t+'</button>').join('')+'</div>'
+    +'<input id="ns-reason" placeholder="Reason" style="width:100%;box-sizing:border-box">'
+    +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="sm" id="ns-cancel">Cancel</button><button type="button" class="sm" id="ns-ok" style="background:#EF6C00;color:#fff;border-color:#EF6C00">Mark not sending</button></div></div>';
+  document.body.appendChild(m);
+  const inp=m.querySelector('#ns-reason');
+  m.querySelectorAll('.ns-q').forEach(b=>b.onclick=()=>{inp.value=b.textContent;});
+  m.querySelector('#ns-cancel').onclick=()=>m.remove();
+  m.querySelector('#ns-ok').onclick=()=>{
+    const reason=inp.value.trim();if(!reason){showToast('Write the reason','red',2500);return;}
+    r.notSent={reason,at:Date.now(),by:(_currentUser&&_currentUser.username)||''};
+    m.remove();audit('Not sending',order.orderId+' › '+label+' — '+reason);save();render();
+    showToast('🚫 "'+label+'" marked not sending','amber',3000);
+  };
+}
+
 // ── VENDOR STAGE LINKS (CO ↔ Vendor Orders) ─────────────────────────────────
 
 function setCOPipeVo(oi,di,vri,val){
@@ -4972,6 +5015,7 @@ function _dispatchRows(){
       const hasOnlyDefault=d.varieties&&d.varieties.length===1&&(d.varieties[0].name||'').trim().toLowerCase()==='default';
       if(isCnc||!d.varieties||d.varieties.length===0||hasOnlyDefault){
         const rowSizes=hasOnlyDefault?(d.varieties[0].sizes||{}):(d.sizes||{});
+        if(d.notSent)return;
         const qty=Object.values(rowSizes).reduce((a,v)=>a+(parseInt(v)||0),0);
         const unit=d.unit||(d.varieties&&d.varieties[0]&&d.varieties[0].unit)||'pcs';
         rows.push({type:'design',oi,di,vi:-1,client:o.client,orderId:o.orderId,
@@ -4982,6 +5026,7 @@ function _dispatchRows(){
           receivedFromKarigar:!!d.receivedFromKarigar,dispatchedToClient:!!d.dispatchedToClient});
       } else {
         d.varieties.forEach((v,vi)=>{
+          if(v.notSent)return;
           const qty=Object.values(v.sizes||{}).reduce((a,b)=>a+(parseInt(b)||0),0);
           rows.push({type:'variety',oi,di,vi,client:o.client,orderId:o.orderId,
             startDate:o.startDate,deliveryDate:o.deliveryDate,
@@ -5436,13 +5481,14 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
       const codeEmpty=!(d.code||'').trim();
       const allStagesDone=(d.stages||[]).length>0&&(d.stages||[]).every(st=>st.status==='done');
       const flatDone=!!d.done||allStagesDone;
+      const ns=d.notSent;
       const tickSty=flatDone?'background:#E1F5EE;color:#0F6E56;border-color:#9FE1CB':'background:#FCEBEB;color:#C0392B;border-color:#F5A0A0';
-      tbody+='<tr style="background:'+(flatDone||d.dispatchedToClient?'#F0FFF4':'#fff')+';border-left:'+(d.onHold?'4px solid #FF9800':(flatDone||d.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'">'
+      tbody+='<tr style="background:'+(ns?'#FFF3E0':flatDone||d.dispatchedToClient?'#F0FFF4':'#fff')+';border-left:'+(ns?'4px solid #EF6C00':d.onHold?'4px solid #FF9800':(flatDone||d.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'">'
         +'<td>'
           +'<div style="display:flex;flex-direction:column;gap:3px">'
             +badgeHtml(al)
             +(codeEmpty?'<span style="font-size:9px;font-weight:700;color:#BA7517;letter-spacing:.04em">ADD CODE ↓</span>':'')
-            +_voBadgeHtml(d.code||'','__flat__')
+            +_topLine(_voBadgeHtml(d.code||'','__flat__'),d)
             +_holdBadgeHtml(d,'toggleCOHold('+oi+','+di+',-1)')
             +'<input class="variety-name-inp" value="'+esc(d.code||'')+'" placeholder="e.g. DC-001"'
             +' oninput="if(S.orders['+oi+']&&S.orders['+oi+'].designs['+di+']){S.orders['+oi+'].designs['+di+'].code=this.value;scheduleAutosave();}"'
@@ -5464,8 +5510,9 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
         +'<td><input type="number" min="0" step="0.01" placeholder="₹" style="font-size:11px;padding:3px 5px;border:1px solid #AFA9EC;border-radius:5px;width:72px;text-align:right" value="'+(flatRateStored||'')+'" onchange="upDesignRate('+oi+','+di+',this.value)"></td>'
         +btNoteCell(oi,di,-1,_btFlatNote(d))
         +_coVendorCells(d,di,-1,d.code)
-        +'<td class="no-print"><div style="display:flex;gap:3px;flex-wrap:wrap">'
-          +'<button class="icon-btn sm" style="'+tickSty+';font-weight:700" onclick="markDesignComplete('+oi+','+di+')" title="'+(flatDone?'Dispatched ✓ — click to undo':'Dispatch — auto-ticks all stages')+'">✓</button>'
+        +'<td class="no-print"><div style="display:grid;grid-template-rows:auto auto;grid-auto-flow:column;justify-content:center;gap:3px">'
+          +(ns?'':'<button class="icon-btn sm" style="'+tickSty+';font-weight:700" onclick="markDesignComplete('+oi+','+di+')" title="'+(flatDone?'Dispatched ✓ — click to undo':'Dispatch — auto-ticks all stages')+'">✓</button>')
+          +(flatDone||d.dispatchedToClient?'':_notSentBtn(oi,di,-1,ns))
           +'<button class="icon-btn danger sm" onclick="removeDesign('+oi+','+di+')" title="Remove">✕</button>'
         +'</div></td>'
       +'</tr>'+btNoteRow(_btFlatNote(d));
@@ -5527,7 +5574,7 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
           +' onkeydown="handleQtyTabKey(event,'+oi+','+di+','+vi+','+szI+')"'
           +' tabindex="0"></td>'
         ).join('');
-        tbody+='<tr style="background:'+(v.done||v.dispatchedToClient?'#F0FFF4':'#FAFAFF')+';border-left:'+(v.onHold?'4px solid #FF9800':(v.done||v.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'" data-di="'+di+'" data-vi="'+vi+'">'
+        tbody+='<tr style="background:'+(v.notSent?'#FFF3E0':v.done||v.dispatchedToClient?'#F0FFF4':'#FAFAFF')+';border-left:'+(v.notSent?'4px solid #EF6C00':v.onHold?'4px solid #FF9800':(v.done||v.dispatchedToClient?'4px solid #4CAF50':'4px solid transparent'))+'" data-di="'+di+'" data-vi="'+vi+'">'
           +'<td style="padding-left:22px">'
             +'<span style="color:#AFA9EC;margin-right:4px;font-size:13px">└</span>'
             +'<input class="variety-name-inp" value="'+esc(v.name||'Variety '+(vi+1))+'"'
@@ -5536,6 +5583,7 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
             +' placeholder="e.g. Classic" tabindex="0" style="max-width:100px">'
             +_voBadgeHtml(d.code||'',v.name||'')
             +_holdBadgeHtml(v,'toggleCOHold('+oi+','+di+','+vi+')')
+            +_notSentBadge(v)
           +'</td>'
           +'<td class="no-print" style="padding:4px;text-align:center">'+_holdToggleBtnHtml(v,'toggleCOHold('+oi+','+di+','+vi+')')+'</td>'
           +'<td><div class="variety-img-cell">'+varImgs+addVarImg+'</div></td>'
@@ -5547,7 +5595,8 @@ function buildDesignsGroupTable(order,oi,g,_voMap){
           +btNoteCell(oi,di,vi,v.note)
           +_coVendorCells(v,di,vi,d.code)
           +'<td class="no-print"><div style="display:flex;gap:3px">'
-            +'<button class="icon-btn sm" style="'+(v.done?'background:#E1F5EE;color:#0F6E56;border-color:#9FE1CB':'background:#FCEBEB;color:#C0392B;border-color:#F5A0A0')+';font-weight:700" onclick="markVarietyDone('+oi+','+di+','+vi+')" title="'+(v.done?'Mark as dispatched (auto-ticks stages)':'Mark variety dispatched')+'">✓</button>'
+            +(v.notSent?'':'<button class="icon-btn sm" style="'+(v.done?'background:#E1F5EE;color:#0F6E56;border-color:#9FE1CB':'background:#FCEBEB;color:#C0392B;border-color:#F5A0A0')+';font-weight:700" onclick="markVarietyDone('+oi+','+di+','+vi+')" title="'+(v.done?'Mark as dispatched (auto-ticks stages)':'Mark variety dispatched')+'">✓</button>')
+            +(v.done||v.dispatchedToClient?'':_notSentBtn(oi,di,vi,v.notSent))
             +'<button class="icon-btn danger sm" onclick="removeVariety('+oi+','+di+','+vi+')">✕</button>'
           +'</div></td>'
         +'</tr>'+btNoteRow(v.note);
@@ -5859,7 +5908,7 @@ function renderAnalytics(){
   const bySz={};orders.forEach(o=>o.designs.forEach(d=>{const szKeys=Object.keys(d.sizes||{});szKeys.forEach(sz=>{const v=d.varieties&&d.varieties.length?d.varieties.reduce((a,vr)=>a+(parseInt((vr.sizes||{})[sz])||0),0):(parseInt((d.sizes||{})[sz])||0);bySz[sz]=(bySz[sz]||0)+v;});}));
   const szEntries=Object.entries(bySz).sort((a,b)=>b[1]-a[1]),maxSz=Math.max(...szEntries.map(e=>e[1]),1);
   // Production pipeline counts
-  const _ppGrand={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0};
+  const _ppGrand={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0,notSent:0};
   const _ppPerOrder=orders.map(o=>{const c=_coOrderStageCounts(o);Object.keys(_ppGrand).forEach(k=>{_ppGrand[k]+=c[k];});return{o,c};});
   const _ppTotal=Object.values(_ppGrand).reduce((a,b)=>a+b,0);
   const _ppGrandBarSegs=_CO_STAGE_DEFS.map(s=>_ppGrand[s.k]?'<div style="flex:'+_ppGrand[s.k]+';background:'+s.bg+';color:'+s.tx+';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;min-width:0" title="'+s.lbl+': '+_ppGrand[s.k]+'">'+(_ppGrand[s.k]>0&&_ppTotal?_ppGrand[s.k]:'')+'</div>':'').join('');
@@ -5867,7 +5916,7 @@ function renderAnalytics(){
   // Group per-order stage counts by client for a "per customer" combined view
   const _ppByClient={};
   _ppPerOrder.forEach(({o,c})=>{
-    if(!_ppByClient[o.client])_ppByClient[o.client]={client:o.client,orders:[],c:{notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0},designs:0};
+    if(!_ppByClient[o.client])_ppByClient[o.client]={client:o.client,orders:[],c:{notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0,notSent:0},designs:0};
     _ppByClient[o.client].orders.push(o);
     _ppByClient[o.client].designs+=o.designs.length;
     Object.keys(c).forEach(k=>_ppByClient[o.client].c[k]+=c[k]);
@@ -6341,7 +6390,7 @@ function _resetProductionFields(holder){
   delete holder.karigarReceived; delete holder.karigarReceivedAt;
   delete holder.platingReceived; delete holder.platingReceivedAt;
   delete holder.receivedFromKarigar; delete holder.dispatchedToClient; delete holder.dispatchedAt;
-  delete holder.done;
+  delete holder.done; delete holder.notSent;
   holder.onHold=false; delete holder.holdReason;
 }
 function duplicateOrder(orderId){
@@ -6860,8 +6909,10 @@ const _CO_STAGE_DEFS=[
   {k:'plating',   bg:'#FFF176',tx:'#827717',lbl:'Plating'},
   {k:'packing',   bg:'#C8E6C9',tx:'#2E7D32',lbl:'Packing'},
   {k:'dispatched',bg:'#A5D6A7',tx:'#1B5E20',lbl:'Dispatched'},
+  {k:'notSent',bg:'#FFCC80',tx:'#BF360C',lbl:'Not sending'},
 ];
 function _coStage(h){
+  if(h.notSent)return'notSent';
   const allStageDone=Array.isArray(h.stages)&&h.stages.length>0&&h.stages.every(st=>st.status==='done');
   if(h.done||h.dispatchedToClient||allStageDone)return'dispatched';
   if(h.platingReceived)return'packing';
@@ -6871,7 +6922,7 @@ function _coStage(h){
   return'notStarted';
 }
 function _coOrderStageCounts(order){
-  const c={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0};
+  const c={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0,notSent:0};
   (order.designs||[]).forEach(d=>{
     const isCnc=(order.bangleType==='cnc'||d.bangleType==='cnc');
     const hod=_hasOnlyDefault(d);
@@ -9222,7 +9273,9 @@ function _assignRowHtml(o,oi,d,di,vi,isFlat){
     ?'<div style="width:44px;height:44px;flex-shrink:0;border-radius:6px;overflow:hidden;background:#EEE"><img src="'+thumb+'" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"></div>'
     :'<div style="width:44px;height:44px;flex-shrink:0;border-radius:6px;background:#EEE;display:flex;align-items:center;justify-content:center;font-size:20px">💍</div>';
   let actionBtn;
-  if(importedVO){
+  if(stage==='notSent'){
+    actionBtn='';
+  } else if(importedVO){
     actionBtn='<span style="font-size:10px;background:#EEEDFE;color:#534AB7;padding:2px 8px;border-radius:99px;white-space:nowrap;flex-shrink:0">→ '+esc(importedVO.orderId)+'</span>';
   } else if(inQueue){
     actionBtn='<button data-oi="'+oi+'" data-di="'+di+'" data-vi="'+vi+'" onclick="_assignQueueRemoveByRef(this)" style="font-size:11px;font-weight:700;padding:3px 10px;border:1.5px solid #534AB7;border-radius:6px;background:#EEEDFE;color:#534AB7;cursor:pointer;white-space:nowrap;flex-shrink:0">✓ Queued</button>';
@@ -11249,7 +11302,7 @@ function _openVOWhoModal(vi,di,showAdd){
     (S.orders||[]).filter(o=>!o.archived).forEach(order=>{
       btRowsOfOrder(order).forEach(r=>{
         if((r.code||'').trim()!==code||r.qty<=0)return;
-        if(r.holder.importedToVOId)return;
+        if(r.holder.importedToVOId||r.holder.notSent)return;
         if(vo.vendor&&(r.holder[_whoVendorField]||'')!==vo.vendor)return;
         const key=order.id+'|'+r.designId+'|'+(r.varietyId||'');
         if(linkedKeys.has(key))return;
@@ -11998,7 +12051,7 @@ function _getVOImportRows(vendorName){
             unit:d.unit||(d.varieties[0]?.unit)||'pcs',
             sizes:Object.assign({},rowSizes),
             images:(d.images||[]).map(i=>Object.assign({},i)),
-            importedToVOId:d.importedToVOId||null,
+            importedToVOId:d.importedToVOId||null,notSent:!!d.notSent,
           });
         }
       } else {
@@ -12015,7 +12068,7 @@ function _getVOImportRows(vendorName){
               varImages:(v.images||[]).map(i=>Object.assign({},i)),
               designImages:(d.images||[]).map(i=>Object.assign({},i)),
               rate:v.rate||'',
-              importedToVOId:v.importedToVOId||null,
+              importedToVOId:v.importedToVOId||null,notSent:!!v.notSent,
             });
           }
         });
@@ -12148,8 +12201,8 @@ function _renderVOImportPickerHTML(vendorName,isExisting,targetVOI){
         <div style="display:flex;flex-direction:column;gap:8px">`;
       og.rows.forEach(({r,idx})=>{
         const blockedVO=_liveVO(r.importedToVOId, r.code||'');
-        const isBlocked=!!blockedVO;
-        const blockedLabel=blockedVO?`Already in ${esc(blockedVO.orderId)}`:'Already imported';
+        const isBlocked=!!blockedVO||!!r.notSent;
+        const blockedLabel=r.notSent?'Not sending':blockedVO?`Already in ${esc(blockedVO.orderId)}`:'Already imported';
         // Pick best available thumbnail
         const thumb=r.isFlat
           ?(r.images[0]?.data||'')
@@ -18121,6 +18174,7 @@ function _fuEntry(key){
 }
 // True only when NOT ONE row in the order has any vendor/karigar/pipe assignment at all.
 function _orderHasZeroAssignment(order){
+  const n=_coOrderStageCounts(order);if(n.notSent&&n.notSent===Object.values(n).reduce((a,b)=>a+b,0))return false;
   return (order.designs||[]).every(d=>{
     const hod=_hasOnlyDefault(d);
     const isCnc=(order.bangleType==='cnc'||d.bangleType==='cnc');
@@ -18234,7 +18288,7 @@ function computeFollowUps(){
         // came back (e.g. arranged by phone call) even with no formal vendor order.
         const genuinelyImported=!!(_voPresenceMap[presenceKey]&&_voPresenceMap[presenceKey].length);
         const alreadyReceived=!!(holder.karigarReceived||holder.pipeReceived||holder.platingReceived);
-        if(holder.assignedVendor&&!genuinelyImported&&!alreadyReceived){
+        if(holder.assignedVendor&&!genuinelyImported&&!alreadyReceived&&!holder.notSent){
           dueItem(keyUnimported,ruleUnimported,anchorFor(holder.assignedVendorAt),{
             kind:'co', orderId:order.id, vendor:holder.assignedVendor, title:rowLabel, subtitle:ruleUnimported.label+' — '+designLabel
           });
@@ -20396,7 +20450,7 @@ function btOrderOverdue(o){
   const today=new Date().toISOString().slice(0,10);
   if(o.promisedDate>=today)return false;
   const c=_coOrderStageCounts(o),t=Object.values(c).reduce((a,b)=>a+b,0);
-  return !(t&&c.dispatched===t);
+  return !(t&&c.dispatched+c.notSent===t);
 }
 function btDaysLeft(o){
   if(!o.promisedDate)return null;
@@ -20429,10 +20483,10 @@ function btDashClients(){
         ||rows.some(r=>(r.code+' '+r.name+' '+r.family).toLowerCase().indexOf(q)>=0);
       if(!hit)return;
     }
-    const counts={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0};
+    const counts={notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0,notSent:0};
     rows.forEach(r=>{counts[r.stage]++;});
     const c=by[o.client]=by[o.client]||{client:o.client,orders:[],items:0,qtyByUnit:{},
-      counts:{notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0},
+      counts:{notStarted:0,pipe:0,karigar:0,plating:0,packing:0,dispatched:0,notSent:0},
       overdue:0,soonest:null,phone:''};
     c.orders.push({o:o,rows:rows,counts:counts,overdue:btOrderOverdue(o),daysLeft:btDaysLeft(o)});
     c.items+=rows.length;

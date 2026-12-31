@@ -120,6 +120,7 @@ This file is the **linking bridge** between the current app (Phase 1) and Phase 
 | 74 | **Customer order design rows turn faded green once dispatched, like received vendor rows (owner request).** Flat and variety rows. | Pending |  |
 | 75 | **Karigar Review list hides messages for lines already marked received (also delivered/archived vendor orders); messages stay stored.** | Pending |  |
 | 76 | **Size warning only when there are photos to move out; separate one-time warning near the 10 MB limit.** | Pending |  |
+| 77 | **Not sending: a customer order row can be closed with a reason (row.notSent={reason,at,by}); orange row; counts as closed for order completion; excluded from dispatch list, pooling, assign, VO import and reminders.** | Pending |  |
 
 ---
 
