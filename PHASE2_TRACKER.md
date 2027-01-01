@@ -123,6 +123,7 @@ This file is the **linking bridge** between the current app (Phase 1) and Phase 
 | 77 | **Not sending: a customer order row can be closed with a reason (row.notSent={reason,at,by}); orange row; counts as closed for order completion; excluded from dispatch list, pooling, assign, VO import and reminders.** | Pending |  |
 | 78 | **Stock screens replace the Inventory section (Production Ledger and Physical Stock removed, auto ledger recording off). Data in Firebase /stockLedger/{id} = {id,at,by,j:JSON string}; types opening/adj/actual/unit/plating. Finished stock matched by plating; shows karigar/customer names, free and short. Dispatch tab ticks now record dispatchedAt.** | Pending |  |
 | 79 | **Karigar History: a customer-row karigar pick is merged into the vendor order it belongs to (no double count); non-karigar names ignored; missing dates say so.** | Pending |  |
+| 80 | **Karigar History counts karigar (vendor) orders ONLY (replaces the customer-row merge): per design per karigar shows times, quantity in pieces, last given. Customer-row picks and dispatch-from-stock never counted.** | Pending |  |
 
 ---
 

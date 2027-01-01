@@ -17380,57 +17380,47 @@ function btAllRows(){
 // So every event carries both code AND varietyName ('' for a flat/CNC row,
 // which has no varieties at all), and the two together are the real key.
 function _khKey(code,varietyName){ return (code||'').trim()+'|'+((varietyName||'').trim()); }
-// A karigar order (VORD) is the real record of work sent out. A karigar picked on a
-// customer row (ORD) is the SAME work when that row is on a karigar order, so it is
-// merged into it; it is listed on its own only when no karigar order exists for it.
+// Karigar orders (vendor orders) ONLY. A karigar picked on a customer order row, and goods
+// sent from our own stock, are not work given to a karigar and are not counted here.
+// One entry per karigar order + design: how much was given, in its own unit and in pieces.
 function _khBuildEvents(){
-  const events=[],covered=new Set(),byVoRow={},voById={};
-  const names=new Set((S.vocabulary&&S.vocabulary.vendors||[]).filter(v=>vendorType(v)==='karigar').map(v=>String(v).trim()));
-  const flatOf=d=>(d.varieties||[]).length===0||_hasOnlyDefault(d);
+  const events=[],byKey={};
   (S.vendorOrders||[]).forEach(vo=>{
-    if((vo.type||'karigar')!=='karigar'||!vo.vendor)return;
-    const vendor=vo.vendor.trim();if(vendor==='__own__')return;
-    names.add(vendor);voById[vo.id]=vo;
+    const vendor=(vo.vendor||'').trim();
+    if((vo.type||'karigar')!=='karigar'||!vendor||vendor==='__own__')return;
     const at=vo.startDate?(Date.parse(vo.startDate)||0):0;
     (vo.designs||[]).forEach(d=>{
       const code=(d.code||'').trim();if(!code)return;
-      (flatOf(d)?[null]:d.varieties).forEach(v=>{
-        const vName=v?(v.name||'').trim():'';
-        const k=vo.id+'|'+code+'|'+vName;
-        let e=byVoRow[k];
-        if(!e){e=byVoRow[k]={code,varietyName:vName,vendor,at,coLabel:vo.orderId||'',forOrders:[],picked:false};events.push(e);}
-        const links=[...(d.sources||[]),...((v&&v.sources)||[])];
-        [d.sourceCoId,v&&v.sourceCoId].filter(Boolean).forEach(id=>links.push({orderDbId:id}));
-        links.forEach(s=>{
-          const o=(S.orders||[]).find(x=>x.id===s.orderDbId),label=(o&&o.orderId)||s.orderLabel||'';
-          if(label&&!e.forOrders.includes(label))e.forOrders.push(label);
-          if(s.orderDbId)covered.add(s.orderDbId+'|'+code+'|'+(v?vName:'*'));
-        });
-      });
-    });
-  });
-  const seen=new Set();
-  (S.orders||[]).forEach(o=>{
-    (o.designs||[]).forEach(d=>{
-      const code=(d.code||'').trim();if(!code)return;
-      (flatOf(d)?[null]:d.varieties).forEach(r=>{
-        const row=r||d,vName=r?(r.name||'').trim():'';
-        const vendor=(row.assignedVendor||'').trim();
-        const vo=row.importedToVOId&&voById[row.importedToVOId];
-        if(vo){
-          const e=byVoRow[vo.id+'|'+code+'|'+vName]||byVoRow[vo.id+'|'+code+'|'];
-          if(e){if(o.orderId&&!e.forOrders.includes(o.orderId))e.forOrders.push(o.orderId);return;}
-        }
-        if(!vendor||!names.has(vendor))return;   // own stock, or a word that is not a karigar
-        if(covered.has(o.id+'|'+code+'|'+vName)||covered.has(o.id+'|'+code+'|*'))return;
-        const at=row.assignedVendorAt||0;
-        const k=code+'|'+vName+'|'+vendor+'|'+(o.orderId||o.id);
-        if(seen.has(k))return;seen.add(k);
-        events.push({code,varietyName:vName,vendor,at,coLabel:o.orderId||'',forOrders:[],picked:true});
+      const vs=d.varieties||[],flat=vs.length===0||_hasOnlyDefault(d);
+      (flat?[null]:vs).forEach(v=>{
+        const varietyName=v?(v.name||'').trim():'';
+        const k=vo.id+'|'+code+'|'+varietyName;
+        let e=byKey[k];
+        if(!e){e=byKey[k]={code,varietyName,vendor,at,voLabel:vo.orderId||'',units:{},pcs:0};events.push(e);}
+        const sizes=v?v.sizes:(_voQty(d.sizes)?d.sizes:((vs[0]&&vs[0].sizes)||{}));
+        const qty=_voQty(sizes);if(!qty)return;
+        let unit=_validUnit(v?(v.unit||d.unit):_voRowUnit(d));
+        const low=unit.toLowerCase();
+        if(low==='pc'||low==='pcs')unit='pcs';else if(low==='jotta'||low==='pairs')unit=low;
+        e.units[unit]=(e.units[unit]||0)+qty;
+        const per=_unitPieces(unit);if(per)e.pcs+=qty*per;
       });
     });
   });
   return events;
+}
+// "5,000 pcs", plus any unit whose piece count is not known (e.g. Box)
+function _khQtyText(list){
+  let pcs=0;const other={};
+  list.forEach(e=>{pcs+=e.pcs;Object.entries(e.units).forEach(([u,q])=>{if(!_unitPieces(u))other[u]=(other[u]||0)+q;});});
+  const parts=Object.entries(other).map(([u,q])=>q.toLocaleString('en-IN')+' '+u);
+  if(pcs||!parts.length)parts.unshift(pcs.toLocaleString('en-IN')+' pcs');
+  return parts.join(' + ');
+}
+// one line per karigar for a design, the latest first
+function _khByVendor(events){
+  const m={};events.forEach(e=>{(m[e.vendor]=m[e.vendor]||[]).push(e);});
+  return Object.keys(m).map(vendor=>({vendor,list:m[vendor],times:m[vendor].length,at:Math.max(...m[vendor].map(e=>e.at))})).sort((a,b)=>b.at-a.at);
 }
 let _khCache=null;
 function _khInvalidate(){ _khCache=null; }
@@ -17483,8 +17473,8 @@ function _khImageForCode(code,varietyName){
 function _khRows(){
   const hist=_khHistory();
   return Object.keys(hist).map(key=>{
-    const list=hist[key], top=list[0];
-    return {code:top.code, varietyName:top.varietyName, key, vendor:top.vendor, at:top.at, count:list.filter(e=>e.vendor===top.vendor).length, totalEvents:list.length, events:list};
+    const list=hist[key],top=list[0];
+    return {code:top.code,varietyName:top.varietyName,key,at:top.at,events:list,karigars:_khByVendor(list)};
   }).sort((a,b)=>b.at-a.at);
 }
 
@@ -17498,33 +17488,36 @@ function renderKarigarHistoryView(){
   const el=document.getElementById('view-karigar'); if(!el)return;
   let rows=_khRows();
   const q=_khSearch.trim().toLowerCase();
-  if(q)rows=rows.filter(r=>(r.code+' '+r.varietyName+' '+btFamilyOf(r.code,'')+' '+r.vendor).toLowerCase().indexOf(q)>=0);
+  if(q)rows=rows.filter(r=>(r.code+' '+r.varietyName+' '+btFamilyOf(r.code,'')+' '+r.karigars.map(k=>k.vendor).join(' ')).toLowerCase().indexOf(q)>=0);
 
+  const date=at=>at?esc(fmtDate(new Date(at))):'date not saved';
+  const line=t=>'<div style="white-space:nowrap;line-height:1.9">'+t+'</div>';
   const trs=rows.map(r=>{
     const img=_khImageForCode(r.code,r.varietyName);
-    const fam=btFamilyOf(r.code,'');
     const open=_khOpenRow===r.key;
     const kEsc=esc(r.key).replace(/'/g,"\\'");
     const codeLabel=r.varietyName?(esc(r.code)+' <span style="color:#8A87A8;font-weight:600">· '+esc(r.varietyName)+'</span>'):esc(r.code);
-    const logHtml=open?('<tr><td colspan="6" style="padding:0;background:#FBFAFF;border-top:1px dashed #E0DFFF">'
+    const logHtml=open?('<tr><td colspan="7" style="padding:0;background:#FBFAFF;border-top:1px dashed #E0DFFF">'
       +'<div style="padding:8px 14px">'
       +r.events.map(e=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #F0EFFA;font-size:12px">'
-        +'<div><b style="color:#3C3489">'+esc(e.vendor)+'</b> <span style="color:#999">· '+esc(e.coLabel||'')+(e.forOrders.length?' (for '+esc(e.forOrders.join(', '))+')':'')+(e.picked?' — picked on customer order, no karigar order':'')+'</span></div>'
-        +'<b style="color:#8A87A8;white-space:nowrap">'+(e.at?esc(fmtDate(new Date(e.at))):'date not saved')+'</b></div>').join('')
+        +'<div><b style="color:#3C3489">'+esc(e.vendor)+'</b> <span style="color:#999">· '+esc(e.voLabel)+'</span> <span style="color:#444">· '
+        +esc(Object.entries(e.units).map(([u,n])=>n.toLocaleString('en-IN')+' '+u).join(' + ')||'no quantity')+(e.pcs&&!e.units.pcs?' = '+e.pcs.toLocaleString('en-IN')+' pcs':'')+'</span></div>'
+        +'<b style="color:#8A87A8;white-space:nowrap">'+date(e.at)+'</b></div>').join('')
       +'</div></td></tr>'):'';
     return '<tr style="cursor:pointer;border-top:1px solid #EFEDFF" onclick="_khToggleRow(\''+kEsc+'\')">'
       +'<td style="padding:6px 8px">'+(img?'<img src="'+esc(img)+'" loading="lazy" style="width:200px;height:200px;border-radius:9px;object-fit:cover;border:1px solid #E0DFFF;cursor:zoom-in" onclick="event.stopPropagation();openLbDirect(\''+img.replace(/'/g,"\\'")+'\')">':'<div style="width:200px;height:200px;border-radius:9px;background:#F0EFFA"></div>')+'</td>'
-      +'<td style="padding:6px 8px;font-weight:700;color:#3C3489">'+codeLabel+(r.totalEvents>1?' <span style="color:#AAA;font-size:10px">'+(open?'▾':'▸')+' '+r.totalEvents+'</span>':'')+'</td>'
-      +'<td style="padding:6px 8px;color:#666;font-size:12px">'+esc(fam)+'</td>'
-      +'<td style="padding:6px 8px;color:#4A148C;font-weight:600">'+esc(r.vendor)+'</td>'
-      +'<td style="padding:6px 8px;color:#888;font-size:12px">'+(r.at?esc(fmtDate(new Date(r.at))):'—')+'</td>'
-      +'<td style="padding:6px 8px;text-align:center;color:#534AB7;font-weight:700">'+r.count+'</td>'
+      +'<td style="padding:6px 8px;font-weight:700;color:#3C3489">'+codeLabel+' <span style="color:#AAA;font-size:10px">'+(open?'▾':'▸')+'</span></td>'
+      +'<td style="padding:6px 8px;color:#666;font-size:12px">'+esc(btFamilyOf(r.code,''))+'</td>'
+      +'<td style="padding:6px 8px;color:#4A148C;font-weight:600">'+r.karigars.map(k=>line(esc(k.vendor))).join('')+'</td>'
+      +'<td style="padding:6px 8px;text-align:center;color:#534AB7;font-weight:700">'+r.karigars.map(k=>line(k.times)).join('')+'</td>'
+      +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:#333">'+r.karigars.map(k=>line(esc(_khQtyText(k.list)))).join('')+'</td>'
+      +'<td style="padding:6px 8px;color:#888;font-size:12px">'+r.karigars.map(k=>line(date(k.at))).join('')+'</td>'
     +'</tr>'+logHtml;
   }).join('');
 
   el.innerHTML='<div style="max-width:900px">'
     +'<h2 style="font-size:17px;color:#3C3489;margin:0 0 4px">💡 Karigar History</h2>'
-    +'<p style="font-size:12px;color:#8A87A8;margin:0 0 12px;line-height:1.6">Which design has gone to which karigar, built from your own orders. VORD = order given to the karigar. ORD = customer order. Click a row to see its full history.</p>'
+    +'<p style="font-size:12px;color:#8A87A8;margin:0 0 12px;line-height:1.6">Which design has gone to which karigar, from your karigar orders (VORD) only. Click a row to see its full history.</p>'
     +'<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">'
       +'<input id="kh-search" value="'+esc(_khSearch)+'" placeholder="Search code, family, or karigar name…" oninput="_khSetSearch(this.value)" style="flex:1;min-width:220px;padding:8px 11px;border:1.5px solid #E0DFFF;border-radius:9px;font-size:13px">'
       +'<button onclick="_khExportExcel()" style="background:#534AB7;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap">📥 Export to Excel</button>'
@@ -17532,29 +17525,31 @@ function renderKarigarHistoryView(){
     +(rows.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #E0DFFF;border-radius:10px;overflow:hidden">'
       +'<thead><tr style="background:#F7F6FF;color:#8A87A8;text-align:left">'
         +'<th style="padding:6px 8px">Photo</th><th style="padding:6px 8px">Code</th><th style="padding:6px 8px">Family</th>'
-        +'<th style="padding:6px 8px">Karigar</th><th style="padding:6px 8px">Last Sent</th><th style="padding:6px 8px;text-align:center">Times</th>'
+        +'<th style="padding:6px 8px">Karigar</th><th style="padding:6px 8px;text-align:center">Times</th><th style="padding:6px 8px;text-align:right">Quantity</th><th style="padding:6px 8px">Last given</th>'
       +'</tr></thead><tbody>'+trs+'</tbody></table></div>'
       +'<div style="font-size:11px;color:#AAA;margin-top:8px">'+rows.length+' design'+(rows.length!==1?'s':'')+' with a karigar history</div>'
     :'<div style="border:1.5px solid #E0DFFF;border-radius:12px;padding:26px;text-align:center;color:#8A87A8;font-size:13px">'
-      +(q?'No match for "'+esc(_khSearch)+'"':'No karigar has been assigned to any design yet — this fills in automatically as you assign karigars.')+'</div>')
+      +(q?'No match for "'+esc(_khSearch)+'"':'No karigar order yet — this fills in when you make karigar orders.')+'</div>')
   +'</div>';
 }
 function _khExportExcel(){
   if(typeof XLSX==='undefined'){showToast('Export library still loading — try again in a moment','amber');return;}
   const rows=_khRows();
   if(!rows.length){showToast('Nothing to export yet — no karigar history','amber');return;}
-  const cur=rows.map(r=>({
-    'Design Code':r.code, 'Variety':r.varietyName||'', 'Family':btFamilyOf(r.code,''), 'Karigar (most recent)':r.vendor,
-    'Last Sent':r.at?fmtDate(new Date(r.at)):'', 'Times Made':r.count
-  }));
+  const cur=[];
+  rows.forEach(r=>r.karigars.forEach(k=>cur.push({
+    'Design Code':r.code,'Variety':r.varietyName||'','Family':btFamilyOf(r.code,''),'Karigar':k.vendor,'Times':k.times,
+    'Quantity (pcs)':k.list.reduce((n,e)=>n+e.pcs,0),'Quantity':_khQtyText(k.list),'Last given':k.at?fmtDate(new Date(k.at)):''
+  })));
   const log=_khBuildEvents().slice().sort((a,b)=>a.at-b.at).map(e=>({
-    'Date':e.at?fmtDate(new Date(e.at)):'', 'Design Code':e.code, 'Variety':e.varietyName||'', 'Karigar':e.vendor, 'Order':e.coLabel, 'For customer orders':e.forOrders.join(', '), 'Karigar order made':e.picked?'No':'Yes'
+    'Date':e.at?fmtDate(new Date(e.at)):'','Design Code':e.code,'Variety':e.varietyName||'','Karigar':e.vendor,'Karigar order':e.voLabel,
+    'Quantity':Object.entries(e.units).map(([u,n])=>n+' '+u).join(' + '),'Quantity (pcs)':e.pcs
   }));
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(cur),'Current');
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(log),'Full History');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(cur),'By design and karigar');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(log),'Every karigar order');
   XLSX.writeFile(wb,'Karigar_History_'+new Date().toISOString().slice(0,10)+'.xlsx');
-  audit('Export','Karigar history ('+cur.length+' designs)');
+  audit('Export','Karigar history ('+cur.length+' rows)');
 }
 
 const BT_SIZE_ORDER=['2/2','2/4','2/6','2/8','2/10','2/12','2/14','2/16'];
