@@ -4271,6 +4271,7 @@ function switchMain(view){
   // Show/hide the "+ New order" button (only relevant on orders view)
   const nb=document.getElementById('btn-new-order');
   if(nb)nb.style.display=(view==='vendor'||view==='masters'||view==='library'||view==='dispatch'||view==='dashboard'||view==='pooling'||view==='karigar'||view==='ktrack')?'none':'';
+  if(view!=='orders')document.getElementById('empty-msg').style.display='none'; // belongs to Customer Orders only
   if(view==='orders')renderOrdersView();
   if(view==='analytics')renderAnalytics();
   if(view==='inventory')renderInventory();
@@ -17379,42 +17380,54 @@ function btAllRows(){
 // So every event carries both code AND varietyName ('' for a flat/CNC row,
 // which has no varieties at all), and the two together are the real key.
 function _khKey(code,varietyName){ return (code||'').trim()+'|'+((varietyName||'').trim()); }
+// A karigar order (VORD) is the real record of work sent out. A karigar picked on a
+// customer row (ORD) is the SAME work when that row is on a karigar order, so it is
+// merged into it; it is listed on its own only when no karigar order exists for it.
 function _khBuildEvents(){
-  const events=[];
-  const seen=new Set();
-  const push=(code,varietyName,vendor,at,coLabel)=>{
-    code=(code||'').trim(); vendor=(vendor||'').trim();
-    if(!code||!vendor||vendor==='__own__')return;
-    const vName=(varietyName||'').trim();
-    const day=at?new Date(at).toISOString().slice(0,10):'unknown';
-    const dedupeKey=code+'|'+vName+'|'+vendor+'|'+day;
-    if(seen.has(dedupeKey))return; seen.add(dedupeKey);
-    events.push({code,varietyName:vName,vendor,at:at||0,coLabel:coLabel||''});
-  };
+  const events=[],covered=new Set(),byVoRow={},voById={};
+  const names=new Set((S.vocabulary&&S.vocabulary.vendors||[]).filter(v=>vendorType(v)==='karigar').map(v=>String(v).trim()));
+  const flatOf=d=>(d.varieties||[]).length===0||_hasOnlyDefault(d);
   (S.vendorOrders||[]).forEach(vo=>{
     if((vo.type||'karigar')!=='karigar'||!vo.vendor)return;
+    const vendor=vo.vendor.trim();if(vendor==='__own__')return;
+    names.add(vendor);voById[vo.id]=vo;
     const at=vo.startDate?(Date.parse(vo.startDate)||0):0;
     (vo.designs||[]).forEach(d=>{
-      const varieties=d.varieties||[];
-      const isFlat=varieties.length===0||_hasOnlyDefault(d);
-      if(isFlat)push(d.code,'',vo.vendor,at,vo.orderId);
-      else varieties.forEach(v=>push(d.code,v.name,vo.vendor,at,vo.orderId));
+      const code=(d.code||'').trim();if(!code)return;
+      (flatOf(d)?[null]:d.varieties).forEach(v=>{
+        const vName=v?(v.name||'').trim():'';
+        const k=vo.id+'|'+code+'|'+vName;
+        let e=byVoRow[k];
+        if(!e){e=byVoRow[k]={code,varietyName:vName,vendor,at,coLabel:vo.orderId||'',forOrders:[],picked:false};events.push(e);}
+        const links=[...(d.sources||[]),...((v&&v.sources)||[])];
+        [d.sourceCoId,v&&v.sourceCoId].filter(Boolean).forEach(id=>links.push({orderDbId:id}));
+        links.forEach(s=>{
+          const o=(S.orders||[]).find(x=>x.id===s.orderDbId),label=(o&&o.orderId)||s.orderLabel||'';
+          if(label&&!e.forOrders.includes(label))e.forOrders.push(label);
+          if(s.orderDbId)covered.add(s.orderDbId+'|'+code+'|'+(v?vName:'*'));
+        });
+      });
     });
   });
+  const seen=new Set();
   (S.orders||[]).forEach(o=>{
     (o.designs||[]).forEach(d=>{
-      const varieties=d.varieties||[];
-      const isFlat=varieties.length===0||_hasOnlyDefault(d);
-      // Karigar always lives on d.assignedVendor for a flat row — including
-      // the hasOnlyDefault case — because the UI always calls upDesignVendor
-      // (never upVarietyVendor) whenever it renders that row as flat.
-      if(isFlat){
-        if(d.assignedVendor)push(d.code,'',d.assignedVendor,d.assignedVendorAt||0,o.orderId);
-      } else {
-        varieties.forEach(v=>{
-          if(v.assignedVendor)push(d.code,v.name,v.assignedVendor,v.assignedVendorAt||0,o.orderId);
-        });
-      }
+      const code=(d.code||'').trim();if(!code)return;
+      (flatOf(d)?[null]:d.varieties).forEach(r=>{
+        const row=r||d,vName=r?(r.name||'').trim():'';
+        const vendor=(row.assignedVendor||'').trim();
+        const vo=row.importedToVOId&&voById[row.importedToVOId];
+        if(vo){
+          const e=byVoRow[vo.id+'|'+code+'|'+vName]||byVoRow[vo.id+'|'+code+'|'];
+          if(e){if(o.orderId&&!e.forOrders.includes(o.orderId))e.forOrders.push(o.orderId);return;}
+        }
+        if(!vendor||!names.has(vendor))return;   // own stock, or a word that is not a karigar
+        if(covered.has(o.id+'|'+code+'|'+vName)||covered.has(o.id+'|'+code+'|*'))return;
+        const at=row.assignedVendorAt||0;
+        const k=code+'|'+vName+'|'+vendor+'|'+(o.orderId||o.id);
+        if(seen.has(k))return;seen.add(k);
+        events.push({code,varietyName:vName,vendor,at,coLabel:o.orderId||'',forOrders:[],picked:true});
+      });
     });
   });
   return events;
@@ -17496,8 +17509,8 @@ function renderKarigarHistoryView(){
     const logHtml=open?('<tr><td colspan="6" style="padding:0;background:#FBFAFF;border-top:1px dashed #E0DFFF">'
       +'<div style="padding:8px 14px">'
       +r.events.map(e=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid #F0EFFA;font-size:12px">'
-        +'<div><b style="color:#3C3489">'+esc(e.vendor)+'</b> <span style="color:#999">· '+esc(e.coLabel||'')+'</span></div>'
-        +'<b style="color:#8A87A8">'+(e.at?esc(fmtDate(new Date(e.at))):'—')+'</b></div>').join('')
+        +'<div><b style="color:#3C3489">'+esc(e.vendor)+'</b> <span style="color:#999">· '+esc(e.coLabel||'')+(e.forOrders.length?' (for '+esc(e.forOrders.join(', '))+')':'')+(e.picked?' — picked on customer order, no karigar order':'')+'</span></div>'
+        +'<b style="color:#8A87A8;white-space:nowrap">'+(e.at?esc(fmtDate(new Date(e.at))):'date not saved')+'</b></div>').join('')
       +'</div></td></tr>'):'';
     return '<tr style="cursor:pointer;border-top:1px solid #EFEDFF" onclick="_khToggleRow(\''+kEsc+'\')">'
       +'<td style="padding:6px 8px">'+(img?'<img src="'+esc(img)+'" loading="lazy" style="width:200px;height:200px;border-radius:9px;object-fit:cover;border:1px solid #E0DFFF;cursor:zoom-in" onclick="event.stopPropagation();openLbDirect(\''+img.replace(/'/g,"\\'")+'\')">':'<div style="width:200px;height:200px;border-radius:9px;background:#F0EFFA"></div>')+'</td>'
@@ -17511,7 +17524,7 @@ function renderKarigarHistoryView(){
 
   el.innerHTML='<div style="max-width:900px">'
     +'<h2 style="font-size:17px;color:#3C3489;margin:0 0 4px">💡 Karigar History</h2>'
-    +'<p style="font-size:12px;color:#8A87A8;margin:0 0 12px;line-height:1.6">Which design has gone to which karigar, built automatically from your own orders — no separate data entry needed. Click a row to see its full history.</p>'
+    +'<p style="font-size:12px;color:#8A87A8;margin:0 0 12px;line-height:1.6">Which design has gone to which karigar, built from your own orders. VORD = order given to the karigar. ORD = customer order. Click a row to see its full history.</p>'
     +'<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">'
       +'<input id="kh-search" value="'+esc(_khSearch)+'" placeholder="Search code, family, or karigar name…" oninput="_khSetSearch(this.value)" style="flex:1;min-width:220px;padding:8px 11px;border:1.5px solid #E0DFFF;border-radius:9px;font-size:13px">'
       +'<button onclick="_khExportExcel()" style="background:#534AB7;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap">📥 Export to Excel</button>'
@@ -17535,7 +17548,7 @@ function _khExportExcel(){
     'Last Sent':r.at?fmtDate(new Date(r.at)):'', 'Times Made':r.count
   }));
   const log=_khBuildEvents().slice().sort((a,b)=>a.at-b.at).map(e=>({
-    'Date':e.at?fmtDate(new Date(e.at)):'', 'Design Code':e.code, 'Variety':e.varietyName||'', 'Karigar':e.vendor, 'Order':e.coLabel
+    'Date':e.at?fmtDate(new Date(e.at)):'', 'Design Code':e.code, 'Variety':e.varietyName||'', 'Karigar':e.vendor, 'Order':e.coLabel, 'For customer orders':e.forOrders.join(', '), 'Karigar order made':e.picked?'No':'Yes'
   }));
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(cur),'Current');
