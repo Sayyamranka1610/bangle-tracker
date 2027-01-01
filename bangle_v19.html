@@ -4986,24 +4986,24 @@ function upDesignReceived(oi,di){
   const d=S.orders[oi]&&S.orders[oi].designs[di];if(!d)return;
   d.receivedFromKarigar=!d.receivedFromKarigar;
   // If received is turned OFF, dispatched must also turn off (can't dispatch unreceived stock)
-  if(!d.receivedFromKarigar)d.dispatchedToClient=false;
+  if(!d.receivedFromKarigar){d.dispatchedToClient=false;delete d.dispatchedAt;}
   scheduleAutosave();renderDispatchView();
 }
 function upDesignDispatched(oi,di){
   const d=S.orders[oi]&&S.orders[oi].designs[di];if(!d)return;
   if(!d.receivedFromKarigar){showToast('⚠ Mark "Received from Karigar" first before dispatching','red',3000);return;}
-  d.dispatchedToClient=!d.dispatchedToClient;scheduleAutosave();renderDispatchView();
+  d.dispatchedToClient=!d.dispatchedToClient;if(d.dispatchedToClient)d.dispatchedAt=Date.now();else delete d.dispatchedAt;scheduleAutosave();renderDispatchView();
 }
 function upVarietyReceived(oi,di,vi){
   const v=S.orders[oi]&&S.orders[oi].designs[di]&&S.orders[oi].designs[di].varieties[vi];if(!v)return;
   v.receivedFromKarigar=!v.receivedFromKarigar;
-  if(!v.receivedFromKarigar)v.dispatchedToClient=false;
+  if(!v.receivedFromKarigar){v.dispatchedToClient=false;delete v.dispatchedAt;}
   scheduleAutosave();renderDispatchView();
 }
 function upVarietyDispatched(oi,di,vi){
   const v=S.orders[oi]&&S.orders[oi].designs[di]&&S.orders[oi].designs[di].varieties[vi];if(!v)return;
   if(!v.receivedFromKarigar){showToast('⚠ Mark "Received from Karigar" first before dispatching','red',3000);return;}
-  v.dispatchedToClient=!v.dispatchedToClient;scheduleAutosave();renderDispatchView();
+  v.dispatchedToClient=!v.dispatchedToClient;if(v.dispatchedToClient)v.dispatchedAt=Date.now();else delete v.dispatchedAt;scheduleAutosave();renderDispatchView();
 }
 
 // ── DISPATCH VIEW — all assignable rows from customer orders ─────────────────
@@ -6474,7 +6474,6 @@ function upDesignStage(oi,di,si,val){
   const prev=S.orders[oi].designs[di].stages[si].status;
   S.orders[oi].designs[di].stages[si].status=val;
   audit('Stage status',`Order ${S.orders[oi].orderId}, design "${S.orders[oi].designs[di].name}", stage ${si+1}: ${prev}→${val}`);
-  autoSyncInventoryFromStages(oi,di);
   render();
 }
 function upDesignStageDays(oi,di,si,val){
@@ -6496,211 +6495,6 @@ function upDesignStageQty(oi,di,si,val,groupId){
   const numVal=parseInt(val)||null; // ALL groups use integer pieces now
   S.orders[oi].designs[di].stages[si].qty=numVal;
   save();
-  autoSyncInventoryFromStages(oi,di);
-}
-
-// ── AUTO-SYNC INVENTORY FROM PRODUCTION STAGES ────────────────────────────────
-//
-// TRIGGER RULES (all quantities in pcs):
-//
-// RAW IN  → First stage of RAW group marked 'done' — uses that stage's qty
-// RAW OUT → First stage of SEMI group marked 'done' — uses the LAST done raw stage's qty
-//           (the transition point: pipes leave raw stock when bangle designing starts)
-//
-// SEMI IN → First stage of SEMI group marked 'done' — uses that stage's qty
-//           (this is the same event that triggers RAW OUT, but with the SEMI stage qty)
-// SEMI OUT→ First stage of FINISHED group marked 'done' — uses last done semi stage's qty
-//
-// FIN IN  → First stage of FINISHED group marked 'done' — uses that stage's qty
-// FIN OUT → Last stage of FINISHED group marked 'done' — uses that stage's qty
-//
-// REJECTIONS: whenever a stage's qty differs from the previous stage's qty within
-//             the same group, a rejection entry is auto-calculated and stored in
-//             the ledger entry's `rejections` field and as a separate note entry.
-//
-function autoSyncInventoryFromStages(oi,di,noSave){
-  const order=S.orders[oi];
-  const design=order.designs[di];
-  if(!design)return;
-  const designName=design.name;
-  const designCode=design.code;
-  const todayStr=invIsoDate(new Date());
-  const orderId=order.id;
-  const srcKey='auto_'+orderId+'_'+design.id;
-
-  // Remove all previous auto entries for this order+design combo
-  S.invLedger=S.invLedger.filter(e=>e.source!==srcKey);
-
-  // Helper: get all stages in a group with their template and index
-  function groupStagesOf(groupId){
-    return design.stages
-      .map((st,si)=>({st,si,tmpl:getTmpl(st.stageId)}))
-      .filter(({st})=>stGroup(st)===groupId);
-  }
-
-  // Helper: make a ledger entry
-  function mkEntry(type,qty,date,vendor,note,stageRef,rejections){
-    return {
-      id:uid(),
-      date:date||todayStr,
-      designName,designCode,
-      type,
-      qty:qty,           // pieces for ALL groups
-      qtyKg:0,           // kept for backward compat but always 0
-      qtySets:qty,       // kept for backward compat
-      orderId,
-      vendor:vendor||'',
-      note:note||'',
-      source:srcKey,
-      autoType:type,
-      stageRef:stageRef||null,
-      rejections:rejections||0
-    };
-  }
-
-  // Helper: compute rejection between two consecutive stages in same group
-  function calcRejection(prevQty,currQty){
-    if(prevQty==null||currQty==null)return 0;
-    return Math.max(0,prevQty-currQty);
-  }
-
-  const rawStages  = groupStagesOf('raw');
-  const semiStages = groupStagesOf('semi');
-  const finStages  = groupStagesOf('finished');
-
-  // ── RAW IN ─────────────────────────────────────────────────────────────────
-  // Trigger: first raw stage is marked 'done' with a qty
-  const firstRawDone = rawStages.find(({st})=>st.status==='done'&&st.qty!=null&&st.qty>0);
-  if(firstRawDone){
-    const {st,si,tmpl}=firstRawDone;
-    const date=st.completionDate||order.startDate||todayStr;
-    S.invLedger.push(mkEntry(
-      'raw_in', st.qty, date, st.vendor||'',
-      `Auto: ${tmpl?tmpl.name:'Raw stage'} done — ${st.qty} pcs raw pipes in (${order.orderId})`,
-      {oi,di,si,groupId:'raw'}, 0
-    ));
-
-    // Track rejections within raw group across consecutive done stages
-    let prevDoneQty=st.qty;
-    rawStages.forEach(({st:s,si:sIdx,tmpl:t},arrIdx)=>{
-      if(arrIdx===0)return; // skip first
-      if(s.status!=='done'||s.qty==null)return;
-      const rej=calcRejection(prevDoneQty,s.qty);
-      if(rej>0){
-        const rejDate=s.completionDate||todayStr;
-        S.invLedger.push(mkEntry(
-          'raw_rejection', rej, rejDate, s.vendor||'',
-          `Auto rejection: ${t?t.name:'Raw stage'} — ${rej} pcs rejected (was ${prevDoneQty}, now ${s.qty}) (${order.orderId})`,
-          {oi,di,si:sIdx,groupId:'raw'}, rej
-        ));
-      }
-      prevDoneQty=s.qty;
-    });
-  }
-
-  // ── RAW OUT + SEMI IN ──────────────────────────────────────────────────────
-  // Trigger: first semi stage is marked 'done'
-  // RAW OUT qty = last done raw stage qty (what actually came out of raw into semi)
-  // SEMI IN qty = first done semi stage qty (what was received at semi)
-  const firstSemiDone = semiStages.find(({st})=>st.status==='done'&&st.qty!=null&&st.qty>0);
-  if(firstSemiDone){
-    const {st:semiSt,si:semiSi,tmpl:semiTmpl}=firstSemiDone;
-    const semiDate=semiSt.completionDate||todayStr;
-
-    // RAW OUT — use the qty entered at the last done raw stage
-    const lastRawDone=[...rawStages].reverse().find(({st})=>st.status==='done'&&st.qty!=null&&st.qty>0);
-    if(lastRawDone){
-      const {st:rawSt,si:rawSi,tmpl:rawTmpl}=lastRawDone;
-      const rawOutDate=semiDate; // raw leaves when semi begins
-      S.invLedger.push(mkEntry(
-        'raw_out', rawSt.qty, rawOutDate, rawSt.vendor||'',
-        `Auto: ${semiTmpl?semiTmpl.name:'Semi stage'} started — ${rawSt.qty} pcs raw out (${order.orderId})`,
-        {oi,di,si:rawSi,groupId:'raw'}, 0
-      ));
-    }
-
-    // SEMI IN — using first done semi stage qty
-    S.invLedger.push(mkEntry(
-      'semi_in', semiSt.qty, semiDate, semiSt.vendor||'',
-      `Auto: ${semiTmpl?semiTmpl.name:'Semi stage'} done — ${semiSt.qty} pcs semi-finished in (${order.orderId})`,
-      {oi,di,si:semiSi,groupId:'semi'}, 0
-    ));
-
-    // Track rejections within semi group across consecutive done stages
-    let prevSemiQty=semiSt.qty;
-    semiStages.forEach(({st:s,si:sIdx,tmpl:t},arrIdx)=>{
-      if(arrIdx===0)return;
-      if(s.status!=='done'||s.qty==null)return;
-      const rej=calcRejection(prevSemiQty,s.qty);
-      if(rej>0){
-        const rejDate=s.completionDate||todayStr;
-        S.invLedger.push(mkEntry(
-          'semi_rejection', rej, rejDate, s.vendor||'',
-          `Auto rejection: ${t?t.name:'Semi stage'} — ${rej} pcs rejected (was ${prevSemiQty}, now ${s.qty}) (${order.orderId})`,
-          {oi,di,si:sIdx,groupId:'semi'}, rej
-        ));
-      }
-      prevSemiQty=s.qty;
-    });
-  }
-
-  // ── SEMI OUT + FIN IN ──────────────────────────────────────────────────────
-  // Trigger: first finished stage is marked 'done'
-  const firstFinDone = finStages.find(({st})=>st.status==='done'&&st.qty!=null&&st.qty>0);
-  if(firstFinDone){
-    const {st:finSt,si:finSi,tmpl:finTmpl}=firstFinDone;
-    const finDate=finSt.completionDate||todayStr;
-
-    // SEMI OUT — use qty of last done semi stage
-    const lastSemiDone=[...semiStages].reverse().find(({st})=>st.status==='done'&&st.qty!=null&&st.qty>0);
-    if(lastSemiDone){
-      const {st:sSt,si:sSi,tmpl:sTmpl}=lastSemiDone;
-      S.invLedger.push(mkEntry(
-        'semi_out', sSt.qty, finDate, sSt.vendor||'',
-        `Auto: ${finTmpl?finTmpl.name:'Finished stage'} started — ${sSt.qty} pcs semi-finished out (${order.orderId})`,
-        {oi,di,si:sSi,groupId:'semi'}, 0
-      ));
-    }
-
-    // FIN IN — first done finished stage qty
-    S.invLedger.push(mkEntry(
-      'fin_in', finSt.qty, finDate, finSt.vendor||'',
-      `Auto: ${finTmpl?finTmpl.name:'Finished stage'} done — ${finSt.qty} pcs finished in (${order.orderId})`,
-      {oi,di,si:finSi,groupId:'finished'}, 0
-    ));
-
-    // Track rejections within finished group
-    let prevFinQty=finSt.qty;
-    finStages.forEach(({st:s,si:sIdx,tmpl:t},arrIdx)=>{
-      if(arrIdx===0)return;
-      if(s.status!=='done'||s.qty==null)return;
-      const rej=calcRejection(prevFinQty,s.qty);
-      if(rej>0){
-        const rejDate=s.completionDate||todayStr;
-        S.invLedger.push(mkEntry(
-          'fin_rejection', rej, rejDate, s.vendor||'',
-          `Auto rejection: ${t?t.name:'Finished stage'} — ${rej} pcs rejected (was ${prevFinQty}, now ${s.qty}) (${order.orderId})`,
-          {oi,di,si:sIdx,groupId:'finished'}, rej
-        ));
-      }
-      prevFinQty=s.qty;
-    });
-  }
-
-  // ── FIN OUT ────────────────────────────────────────────────────────────────
-  // Trigger: LAST finished stage is marked 'done' (dispatch stage)
-  const lastFinStage = finStages[finStages.length-1];
-  if(lastFinStage&&lastFinStage.st.status==='done'&&lastFinStage.st.qty!=null&&lastFinStage.st.qty>0){
-    const {st:fSt,si:fSi,tmpl:fTmpl}=lastFinStage;
-    const fDate=fSt.completionDate||todayStr;
-    S.invLedger.push(mkEntry(
-      'fin_out', fSt.qty, fDate, fSt.vendor||'',
-      `Auto: ${fTmpl?fTmpl.name:'Dispatch stage'} done — ${fSt.qty} pcs dispatched out (${order.orderId})`,
-      {oi,di,si:fSi,groupId:'finished'}, 0
-    ));
-  }
-
-  if(!noSave)save();
 }
 
 // Variety mutations
@@ -11264,14 +11058,13 @@ function _openVOWhoModal(vi,di,showAdd){
         // below does; it just tells the owner how much of the shortfall,
         // if any, doesn't actually need fresh production.
         const code=(vd.code||'').trim();
-        const todayStr=new Date().toISOString().split('T')[0];
-        const stockFinPcs=code?invBalance(code,'designCode',todayStr).fin:0;
+        const stockFinPcs=code&&window.STK?STK.freeRaw(code):0;
         const rowPcsForStock=_unitPieces(rowUnit);
         const stockInRowUnit=(stockFinPcs&&rowPcsForStock)?Math.round((stockFinPcs/rowPcsForStock)*10000)/10000:0;
         const coveredByStock=Math.min(shortAmt,stockInRowUnit);
         const stillShort=Math.round((shortAmt-coveredByStock)*10000)/10000;
         const stockLine=stockInRowUnit>0
-          ?'<div style="margin-top:6px;color:#1B5E20">📦 '+stockInRowUnit+' '+esc(rowUnit)+' of this design ('+esc(code||'—')+') is already in stock. '
+          ?'<div style="margin-top:6px;color:#1B5E20">📦 '+stockInRowUnit+' '+esc(rowUnit)+' of this design ('+esc(code||'—')+') is already in raw stock. '
             +(stillShort<=1e-9
               ?'All '+shortAmt+' '+esc(rowUnit)+' short can be covered from stock — nothing new needs to be made.'
               :'Out of the '+shortAmt+' '+esc(rowUnit)+' short, '+coveredByStock+' '+esc(rowUnit)+' can be covered from stock — '+stillShort+' '+esc(rowUnit)+' still genuinely needs to be made.')
@@ -14431,1763 +14224,11 @@ const INV_TYPE_META = {
   fin_rejection: {label:'Finish Rejected',  col:'fin',  sign:-1, badge:'mv-fin-out',      icon:'🚫', colLabel:'Finished',           isRejection:true},
 };
 
-function invIsoDate(d){
-  // returns YYYY-MM-DD string from Date or string
-  if(!d)return new Date().toISOString().split('T')[0];
-  if(typeof d==='string')return d.split('T')[0];
-  return d.toISOString().split('T')[0];
-}
-
-function invWeekKey(dateStr){
-  const d=new Date(dateStr+'T00:00:00');
-  const jan1=new Date(d.getFullYear(),0,1);
-  const wk=Math.ceil(((d-jan1)/864e5+jan1.getDay()+1)/7);
-  return `${d.getFullYear()}-W${String(wk).padStart(2,'0')}`;
-}
-function invWeekLabel(key){
-  const [yr,wp]=key.split('-W');
-  return `Week ${wp}, ${yr}`;
-}
-function invMonthKey(dateStr){return dateStr.slice(0,7);}
-function invMonthLabel(key){
-  const [y,m]=key.split('-');
-  const mNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  return `${mNames[parseInt(m)-1]} ${y}`;
-}
-function invYearKey(dateStr){return dateStr.slice(0,4);}
-function invPeriodKey(dateStr){
-  if(S.invPeriod==='weekly')return invWeekKey(dateStr);
-  if(S.invPeriod==='yearly')return invYearKey(dateStr);
-  return invMonthKey(dateStr);
-}
-function invPeriodLabel(key){
-  if(S.invPeriod==='weekly')return invWeekLabel(key);
-  if(S.invPeriod==='yearly')return key;
-  return invMonthLabel(key);
-}
-
-// Compute running balance for a design key (name or code) up to a given date
-// All quantities now in pcs (raw pipes also tracked in pcs)
-function invBalance(designKey,byField,upToDate){
-  const entries=S.invLedger.filter(e=>e[byField]===designKey&&e.date<=upToDate)
-    .sort((a,b)=>a.date.localeCompare(b.date));
-  let raw=0,semi=0,fin=0;
-  entries.forEach(e=>{
-    const m=INV_TYPE_META[e.type];if(!m)return;
-    // Support both old qtyKg/qtySets format and new unified qty field
-    const v=parseInt(e.qty!=null?e.qty:(m.col==='raw'?(e.qtyKg||0):(e.qtySets||0)))||0;
-    if(m.col==='raw')raw+=m.sign*v;
-    else if(m.col==='semi')semi+=m.sign*v;
-    else fin+=m.sign*v;
-  });
-  return{raw:Math.max(0,raw),semi:Math.max(0,semi),fin:Math.max(0,fin)};
-}
-
-// Build period summary rows for a design key
-function invBuildPeriodRows(designKey,byField){
-  const field=byField||'designName';
-  const relevant=S.invLedger.filter(e=>e[field]===designKey).sort((a,b)=>a.date.localeCompare(b.date));
-  if(!relevant.length)return[];
-  const periods={};
-  relevant.forEach(e=>{
-    const pk=invPeriodKey(e.date);
-    if(!periods[pk])periods[pk]={key:pk,moves:[]};
-    periods[pk].moves.push(e);
-  });
-  const sortedPeriods=Object.keys(periods).sort();
-  const rows=[];
-
-  sortedPeriods.forEach((pk)=>{
-    const periodEntries=periods[pk].moves.sort((a,b)=>a.date.localeCompare(b.date));
-    // Opening: balance using all entries strictly before this period
-    const prevEntries=S.invLedger.filter(e=>e[field]===designKey&&invPeriodKey(e.date)<pk);
-    let openRaw=0,openSemi=0,openFin=0;
-    prevEntries.forEach(e=>{
-      const m=INV_TYPE_META[e.type];if(!m)return;
-      const v=parseInt(e.qty!=null?e.qty:(m.col==='raw'?(e.qtyKg||0):(e.qtySets||0)))||0;
-      if(m.col==='raw')openRaw+=m.sign*v;
-      else if(m.col==='semi')openSemi+=m.sign*v;
-      else openFin+=m.sign*v;
-    });
-    openRaw=Math.max(0,openRaw);openSemi=Math.max(0,openSemi);openFin=Math.max(0,openFin);
-    // Movements in period (rejections included under Out)
-    let rawIn=0,rawOut=0,rawRej=0,semiIn=0,semiOut=0,semiRej=0,finIn=0,finOut=0,finRej=0;
-    periodEntries.forEach(e=>{
-      const v=parseInt(e.qty!=null?e.qty:(e.qtyKg||e.qtySets||0))||0;
-      if(e.type==='raw_in')rawIn+=v;
-      else if(e.type==='raw_out')rawOut+=v;
-      else if(e.type==='raw_rejection')rawRej+=v;
-      else if(e.type==='semi_in')semiIn+=v;
-      else if(e.type==='semi_out')semiOut+=v;
-      else if(e.type==='semi_rejection')semiRej+=v;
-      else if(e.type==='fin_in')finIn+=v;
-      else if(e.type==='fin_out')finOut+=v;
-      else if(e.type==='fin_rejection')finRej+=v;
-    });
-    const closeRaw=Math.max(0,openRaw+rawIn-rawOut-rawRej);
-    const closeSemi=Math.max(0,openSemi+semiIn-semiOut-semiRej);
-    const closeFin=Math.max(0,openFin+finIn-finOut-finRej);
-    rows.push({pk,label:invPeriodLabel(pk),
-      openRaw,openSemi,openFin,
-      rawIn,rawOut,rawRej,
-      semiIn,semiOut,semiRej,
-      finIn,finOut,finRej,
-      closeRaw,closeSemi,closeFin,
-      moves:periodEntries});
-  });
-  return rows;
-}
-
-// Gather all unique design keys
-function invGetDesignKeys(byField){
-  const set=new Set();
-  S.invLedger.forEach(e=>set.add(e[byField]));
-  // Also add from orders (so designs appear even with no manual entries yet)
-  S.orders.forEach(o=>o.designs.forEach(d=>{
-    if(byField==='designName')set.add(d.name);
-    else set.add(d.code);
-  }));
-  return[...set].filter(Boolean).sort();
-}
-
-// Get current totals for all designs (for summary cards)
-function invGetCurrentTotals(){
-  const today=invIsoDate(new Date());
-  let totalRaw=0,totalSemi=0,totalFin=0;
-  const designKeys=invGetDesignKeys('designName');
-  designKeys.forEach(k=>{
-    const b=invBalance(k,'designName',today);
-    totalRaw+=b.raw;totalSemi+=b.semi;totalFin+=b.fin;
-  });
-  return{totalRaw,totalSemi,totalFin,totalMoves:S.invLedger.length};
-}
-
-// ── RENDER INVENTORY VIEW ─────────────────────────────────────────────────────
-// ── INVENTORY TABLE ROW HELPERS (avoid triple-nested template literals) ───────
-function buildLedgerRow(e, ei, isKg, inType, unit){
-  const qty=isKg?(parseFloat(e.qtyKg)||0):(parseInt(e.qtySets)||0);
-  const isIn=e.type===inType;
-  const linkedOrder=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-  const bg=ei%2?'#fafaf8':'#fff';
-  const srcBadge=e.source&&e.source.startsWith('auto_')
-    ?'<span style="font-size:9px;padding:2px 6px;border-radius:4px;font-weight:600;background:#E3F2FD;color:#1565C0">⚡ Auto</span>'
-    :'<span style="font-size:9px;padding:2px 6px;border-radius:4px;font-weight:600;background:#E8F5E9;color:#2E7D32">✎ Manual</span>';
-  const codeSpan=e.designCode?(' <span style="color:#aaa">['+esc(e.designCode)+']</span>'):'';
-  return '<tr style="border-bottom:1px solid #f0eefc;background:'+bg+'">'
-    +'<td style="padding:6px 12px;color:#888;white-space:nowrap;font-size:10px">'+fmtDate(e.date)+'</td>'
-    +'<td style="padding:6px 10px;font-weight:600">'+esc(e.vendor||'(No vendor)')+'</td>'
-    +'<td style="padding:6px 10px;color:#534AB7;font-size:10px">'+esc(e.designName||'—')+codeSpan+'</td>'
-    +'<td style="padding:6px 10px;font-size:10px;color:#888">'+(linkedOrder?esc(linkedOrder.orderId):'—')+'</td>'
-    +'<td style="padding:6px 10px;text-align:center;color:#1D9E75;font-weight:700">'+(isIn?(isKg?qty.toFixed(2):qty.toLocaleString()):'—')+'</td>'
-    +'<td style="padding:6px 10px;text-align:center;color:#E24B4A;font-weight:700">'+(!isIn?(isKg?qty.toFixed(2):qty.toLocaleString()):'—')+'</td>'
-    +'<td style="padding:6px 10px">'+srcBadge+'</td>'
-    +'<td style="padding:6px 10px;font-size:10px;color:#aaa;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(e.note||'')+'">'+esc(e.note||'—')+'</td>'
-  +'</tr>';
-}
-function buildStageEventRow(r, ri, catColor, unit){
-  const bg=ri%2?'#fafaf8':'#fff';
-  return '<tr style="border-bottom:1px solid #EEEDFE;background:'+bg+'">'
-    +'<td style="padding:5px 12px;color:#888;white-space:nowrap;font-size:10px">'+(r.date?fmtDate(r.date):'—')+'</td>'
-    +'<td style="padding:5px 10px;font-weight:600;color:#1a1916">'+esc(r.stageName)+'<div style="font-size:9px;color:#aaa">'+esc(r.stageLoc||'')+'</div></td>'
-    +'<td style="padding:5px 10px;color:#534AB7;font-weight:600">'+esc(r.vendor||'—')+'</td>'
-    +'<td style="padding:5px 10px;font-size:10px">'+esc(r.designName)+'<span style="color:#aaa"> ['+esc(r.designCode)+']</span></td>'
-    +'<td style="padding:5px 10px;font-size:10px;color:#888">'+esc(r.orderId)+'</td>'
-    +'<td style="padding:5px 10px;font-size:10px;color:#888">'+esc(r.orderClient)+'</td>'
-    +'<td style="padding:5px 10px;text-align:center;font-weight:700;color:'+catColor+'">'+(r.qty!=null?r.qty+' '+unit:'—')+'</td>'
-    +'<td style="padding:5px 10px;text-align:center">'+stageBadge(r.stageStatus)+'</td>'
-  +'</tr>';
-}
-function buildStageDetailRow(r, ri, catColor, unit){
-  const bg=ri%2?'#fafaf8':'#fff';
-  return '<tr style="border-bottom:1px solid #EEEDFE;background:'+bg+'">'
-    +'<td style="padding:5px 12px;color:#888;font-size:10px;white-space:nowrap">'+(r.date?fmtDate(r.date):'—')+'</td>'
-    +'<td style="padding:5px 10px;font-weight:600">'+esc(r.stageName)+'</td>'
-    +'<td style="padding:5px 10px;color:'+catColor+';font-weight:600">'+esc(r.vendor||'—')+'</td>'
-    +'<td style="padding:5px 10px;font-size:10px;color:#888">'+esc(r.orderId)+' · '+esc(r.orderClient)+'</td>'
-    +'<td style="padding:5px 10px;text-align:center;font-weight:700;color:'+catColor+'">'+(r.qty!=null?r.qty+' '+unit:'—')+'</td>'
-    +'<td style="padding:5px 10px;text-align:center">'+stageBadge(r.stageStatus)+'</td>'
-  +'</tr>';
-}
-function buildAllStagesRow(r, ri, catColor, unit){
-  const bg=ri%2?'#fafaf8':'#fff';
-  return '<tr style="border-bottom:1px solid #EEEDFE;background:'+bg+'">'
-    +'<td style="padding:5px 10px;color:#888;font-size:10px;white-space:nowrap">'+(r.date?fmtDate(r.date):'—')+'</td>'
-    +'<td style="padding:5px 10px;font-weight:600">'+esc(r.stageName)+'</td>'
-    +'<td style="padding:5px 10px;font-size:10px;color:#534AB7">'+esc(r.designName)+'</td>'
-    +'<td style="padding:5px 10px;font-size:10px;color:#888">'+esc(r.orderId)+' · '+esc(r.orderClient)+'</td>'
-    +'<td style="padding:5px 10px;text-align:center;font-weight:700;color:'+catColor+'">'+(r.qty!=null?r.qty+' '+unit:'—')+'</td>'
-    +'<td style="padding:5px 10px">'+stageBadge(r.stageStatus)+'</td>'
-  +'</tr>';
-}
-function buildPeriodRow(pr, pi, isKg, inType, unit, catColor){
-  const bg=pi%2?'#fafaf8':'#fff';
-  return '<tr style="border-bottom:1px solid #E8E7E0;background:'+bg+'">'
-    +'<td style="padding:8px 12px;font-weight:600;color:#534AB7">'+esc(pr.period)+'</td>'
-    +'<td style="padding:8px 10px;text-align:right">'+(isKg?pr.openBal.toFixed(2):pr.openBal.toLocaleString())+'</td>'
-    +'<td style="padding:8px 10px;text-align:right;color:#1D9E75;font-weight:600">+'+(isKg?pr.totalIn.toFixed(2):pr.totalIn.toLocaleString())+'</td>'
-    +'<td style="padding:8px 10px;text-align:right;color:#E24B4A;font-weight:600">-'+(isKg?pr.totalOut.toFixed(2):pr.totalOut.toLocaleString())+'</td>'
-    +'<td style="padding:8px 10px;text-align:right;font-weight:700;color:'+catColor+'">'+(isKg?pr.closeBal.toFixed(2):pr.closeBal.toLocaleString())+'</td>'
-    +'<td style="padding:8px 10px;text-align:center;color:#888">'+pr.periodLedger.length+'</td>'
-  +'</tr>';
-}
-
+// Inventory = the stock screens (module at the end of this file)
 function renderInventory(){
-  const container=document.getElementById('view-inventory');
-  // Sub-tab header always rendered first
-  const subTabHtml=`<div class="inv-sub-tabs no-print">
-    <button class="inv-sub-tab${(S.invSubTab||'ledger')==='ledger'?' active':''}" onclick="S.invSubTab='ledger';renderInventory()">📊 Production Ledger</button>
-    <button class="inv-sub-tab${(S.invSubTab||'ledger')==='stock'?' active':''}" onclick="S.invSubTab='stock';renderInventory()">📦 Physical Stock</button>
-  </div>`;
-  if((S.invSubTab||'ledger')==='stock'){container.innerHTML=subTabHtml;renderStockView(container);return;}
-
-  const byField=S.invGroupBy==='code'?'designCode':'designName';
-  const designKeys=invGetDesignKeys(byField);
-  const todayStr=invIsoDate(new Date());
-  const totals=invGetCurrentTotals();
-
-  // Build current balance row for each design (latest snapshot)
-  const rows=designKeys.map(k=>{
-    const b=invBalance(k,byField,todayStr);
-    // find matching name/code for label
-    let label=k,sublabel='';
-    if(byField==='designName'){
-      const match=S.orders.flatMap(o=>o.designs).find(d=>d.name===k);
-      sublabel=match?match.code:'';
-    } else {
-      const match=S.orders.flatMap(o=>o.designs).find(d=>d.code===k);
-      sublabel=match?match.name:'';
-    }
-    const moves=S.invLedger.filter(e=>e[byField]===k).length;
-    return{k,label,sublabel,raw:b.raw,semi:b.semi,fin:b.fin,moves};
-  });
-
-  container.innerHTML=subTabHtml+`
-  <div class="inv-toolbar">
-    <strong style="color:#534AB7;font-size:13px">🗄️ Production Ledger</strong>
-    <div class="inv-period-tabs">
-      <button class="inv-period-tab${S.invPeriod==='weekly'?' active':''}" onclick="setInvPeriod('weekly')">Weekly</button>
-      <button class="inv-period-tab${S.invPeriod==='monthly'?' active':''}" onclick="setInvPeriod('monthly')">Monthly</button>
-      <button class="inv-period-tab${S.invPeriod==='yearly'?' active':''}" onclick="setInvPeriod('yearly')">Yearly</button>
-    </div>
-    <div style="display:flex;gap:6px;align-items:center;margin-left:8px">
-      <span style="font-size:11px;color:#777;font-weight:500">Group by:</span>
-      <button class="inv-period-tab${S.invGroupBy==='name'?' active':''}" onclick="setInvGroupBy('name')" style="padding:5px 10px">Design Name</button>
-      <button class="inv-period-tab${S.invGroupBy==='code'?' active':''}" onclick="setInvGroupBy('code')" style="padding:5px 10px">Design Code</button>
-    </div>
-    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="sm" onclick="openAddInvEntry()">➕ Add Entry</button>
-      <button class="sm" onclick="exportInvCSV()">📥 Export CSV</button>
-    </div>
-  </div>
-
-  <div class="inv-summary-grid">
-    <div class="inv-sum-card inv-sum-raw" style="cursor:pointer" onclick="openInvCategoryDetail('raw','${byField}')" title="Click for full Raw inventory detail">
-      <div class="inv-sum-val">${totals.totalRaw.toLocaleString()}<span style="font-size:12px;font-weight:400"> pcs</span></div>
-      <div class="inv-sum-lbl">📦 Raw Stock (Pipes)</div>
-      <div style="font-size:9px;color:#F57F17;opacity:.7;margin-top:4px">🔍 Click for full detail</div>
-    </div>
-    <div class="inv-sum-card inv-sum-semi" style="cursor:pointer" onclick="openInvCategoryDetail('semi','${byField}')" title="Click for full Semi-Finished inventory detail">
-      <div class="inv-sum-val">${totals.totalSemi.toLocaleString()}<span style="font-size:12px;font-weight:400"> pcs</span></div>
-      <div class="inv-sum-lbl">🔧 Semi-Finished Stock</div>
-      <div style="font-size:9px;color:#1565C0;opacity:.7;margin-top:4px">🔍 Click for full detail</div>
-    </div>
-    <div class="inv-sum-card inv-sum-fin" style="cursor:pointer" onclick="openInvCategoryDetail('finished','${byField}')" title="Click for full Finished inventory detail">
-      <div class="inv-sum-val">${totals.totalFin.toLocaleString()}<span style="font-size:12px;font-weight:400"> pcs</span></div>
-      <div class="inv-sum-lbl">✅ Finished Stock</div>
-      <div style="font-size:9px;color:#2E7D32;opacity:.7;margin-top:4px">🔍 Click for full detail</div>
-    </div>
-    <div class="inv-sum-card inv-sum-moves">
-      <div class="inv-sum-val">${totals.totalMoves}</div>
-      <div class="inv-sum-lbl">📋 Total Movements</div>
-    </div>
-  </div>
-
-  <div class="inv-table-wrap">
-    <div class="inv-table-head">
-      <h3>${S.invGroupBy==='code'?'Inventory by Design Code':'Inventory by Design Name'} — Current Balance</h3>
-      <span style="font-size:11px;color:#AFA9EC">All quantities in <strong>pcs</strong>. Rejections tracked separately. Auto-synced from production stages.</span>
-    </div>
-    <div style="overflow-x:auto">
-    <table class="inv-table">
-      <thead>
-        <tr>
-          <th class="inv-th-name" rowspan="2">${S.invGroupBy==='code'?'Design Code':'Design Name'}</th>
-          <th colspan="5" class="inv-section-head" style="background:#FFF8E1;color:#E65100;border:none;cursor:pointer" onclick="openInvCategoryDetail('raw','${byField}')">📦 RAW (Pipes — pcs) <span style="font-size:9px;opacity:.7">🔍</span></th>
-          <th colspan="5" class="inv-section-head" style="background:#E3F2FD;color:#1565C0;border:none;cursor:pointer" onclick="openInvCategoryDetail('semi','${byField}')">🔧 SEMI-FINISHED (pcs) <span style="font-size:9px;opacity:.7">🔍</span></th>
-          <th colspan="5" class="inv-section-head" style="background:#E8F5E9;color:#2E7D32;border:none;cursor:pointer" onclick="openInvCategoryDetail('finished','${byField}')">✅ FINISHED (pcs) <span style="font-size:9px;opacity:.7">🔍</span></th>
-          <th rowspan="2" style="text-align:center;background:#f7f6ff;color:#534AB7">Moves</th>
-          <th rowspan="2" style="background:#f7f6ff;color:#534AB7">Action</th>
-        </tr>
-        <tr>
-          <th style="background:#FFFDE7;color:#E65100;font-size:10px">Opening</th>
-          <th style="background:#FFFDE7;color:#1D9E75;font-size:10px">In</th>
-          <th style="background:#FFFDE7;color:#E24B4A;font-size:10px">Out</th>
-          <th style="background:#FFFDE7;color:#A32D2D;font-size:10px">Rejected</th>
-          <th style="background:#FFFDE7;color:#F57F17;font-size:10px;font-weight:700">Closing</th>
-          <th style="background:#E1F5FE;color:#1565C0;font-size:10px">Opening</th>
-          <th style="background:#E1F5FE;color:#1D9E75;font-size:10px">In</th>
-          <th style="background:#E1F5FE;color:#E24B4A;font-size:10px">Out</th>
-          <th style="background:#E1F5FE;color:#A32D2D;font-size:10px">Rejected</th>
-          <th style="background:#E1F5FE;color:#0D47A1;font-size:10px;font-weight:700">Closing</th>
-          <th style="background:#E8F5E9;color:#2E7D32;font-size:10px">Opening</th>
-          <th style="background:#E8F5E9;color:#1D9E75;font-size:10px">In</th>
-          <th style="background:#E8F5E9;color:#E24B4A;font-size:10px">Out</th>
-          <th style="background:#E8F5E9;color:#A32D2D;font-size:10px">Rejected</th>
-          <th style="background:#E8F5E9;color:#1B5E20;font-size:10px;font-weight:700">Closing</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.length?rows.map(r=>{
-          // Compute all-time totals per type for this design
-          function sumType(type){return S.invLedger.filter(e=>e[byField]===r.k&&e.type===type).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);}
-          const rawIn=sumType('raw_in'),rawOut=sumType('raw_out'),rawRej=sumType('raw_rejection');
-          const semiIn=sumType('semi_in'),semiOut=sumType('semi_out'),semiRej=sumType('semi_rejection');
-          const finIn=sumType('fin_in'),finOut=sumType('fin_out'),finRej=sumType('fin_rejection');
-          return`<tr>
-            <td class="inv-td-name" onclick="openInvDetail('${esc(r.k)}','${byField}')">
-              <div>${esc(r.label)}</div>
-              ${r.sublabel?`<div style="font-size:10px;color:#888;font-weight:400">${esc(r.sublabel)}</div>`:''}
-            </td>
-            <td class="inv-col-open">0</td>
-            <td style="color:#1D9E75;font-weight:600;font-size:11px">${rawIn>0?'+'+rawIn.toLocaleString():'—'}</td>
-            <td style="color:#E24B4A;font-weight:600;font-size:11px">${rawOut>0?'−'+rawOut.toLocaleString():'—'}</td>
-            <td style="color:#A32D2D;font-weight:700;font-size:11px">${rawRej>0?'⚠ '+rawRej.toLocaleString():'—'}</td>
-            <td class="inv-col-raw" style="color:#F57F17">${r.raw.toLocaleString()} pcs</td>
-            <td class="inv-col-open">0</td>
-            <td style="color:#1D9E75;font-weight:600;font-size:11px">${semiIn>0?'+'+semiIn.toLocaleString():'—'}</td>
-            <td style="color:#E24B4A;font-weight:600;font-size:11px">${semiOut>0?'−'+semiOut.toLocaleString():'—'}</td>
-            <td style="color:#A32D2D;font-weight:700;font-size:11px">${semiRej>0?'⚠ '+semiRej.toLocaleString():'—'}</td>
-            <td class="inv-col-semi">${r.semi.toLocaleString()} pcs</td>
-            <td class="inv-col-open">0</td>
-            <td style="color:#1D9E75;font-weight:600;font-size:11px">${finIn>0?'+'+finIn.toLocaleString():'—'}</td>
-            <td style="color:#E24B4A;font-weight:600;font-size:11px">${finOut>0?'−'+finOut.toLocaleString():'—'}</td>
-            <td style="color:#A32D2D;font-weight:700;font-size:11px">${finRej>0?'⚠ '+finRej.toLocaleString():'—'}</td>
-            <td class="inv-col-fin">${r.fin.toLocaleString()} pcs</td>
-            <td style="text-align:center;color:#888;font-size:11px">${r.moves}</td>
-            <td><button class="sm" onclick="openInvDetail('${esc(r.k)}','${byField}')">📋 Details</button></td>
-          </tr>`;
-        }).join(''):`<tr><td colspan="17" style="text-align:center;padding:2rem;color:#aaa">No inventory entries yet. Mark stages as Done in production to auto-populate.</td></tr>`}
-      </tbody>
-    </table>
-    </div>
-  </div>
-
-  ${renderInvPeriodTable(designKeys,byField)}
-  `;
+  const c=document.getElementById('view-inventory');c.innerHTML='';
+  if(typeof renderStockView==='function')renderStockView(c);
 }
-
-function renderInvPeriodTable(designKeys,byField){
-  if(!designKeys.length)return'';
-  const allPeriods=new Set();
-  S.invLedger.forEach(e=>allPeriods.add(invPeriodKey(e.date)));
-  const sortedPeriods=[...allPeriods].sort();
-  if(!sortedPeriods.length)return'';
-
-  return`<div class="inv-table-wrap">
-    <div class="inv-table-head">
-      <h3>📅 ${S.invPeriod==='weekly'?'Weekly':S.invPeriod==='yearly'?'Yearly':'Monthly'} Inventory Summary — All Designs</h3>
-      <span style="font-size:11px;color:#AFA9EC">All values in pcs. ⚠ = Rejected pieces (auto-detected from qty drop between stages).</span>
-    </div>
-    <div style="overflow-x:auto">
-    <table class="inv-table">
-      <thead>
-        <tr>
-          <th class="inv-th-name">Period</th>
-          <th class="inv-th-name" style="text-align:left">Design</th>
-          <th style="background:#FFFDE7;color:#888;font-size:10px">Raw Open</th>
-          <th style="background:#FFFDE7;color:#1D9E75;font-size:10px">Raw In</th>
-          <th style="background:#FFFDE7;color:#E24B4A;font-size:10px">Raw Out</th>
-          <th style="background:#FFFDE7;color:#A32D2D;font-size:10px">Raw Rej ⚠</th>
-          <th style="background:#FFFDE7;color:#F57F17;font-weight:700;font-size:10px">Raw Close</th>
-          <th style="background:#E1F5FE;color:#888;font-size:10px">Semi Open</th>
-          <th style="background:#E1F5FE;color:#1D9E75;font-size:10px">Semi In</th>
-          <th style="background:#E1F5FE;color:#E24B4A;font-size:10px">Semi Out</th>
-          <th style="background:#E1F5FE;color:#A32D2D;font-size:10px">Semi Rej ⚠</th>
-          <th style="background:#E1F5FE;color:#0D47A1;font-weight:700;font-size:10px">Semi Close</th>
-          <th style="background:#E8F5E9;color:#888;font-size:10px">Fin Open</th>
-          <th style="background:#E8F5E9;color:#1D9E75;font-size:10px">Fin In</th>
-          <th style="background:#E8F5E9;color:#E24B4A;font-size:10px">Fin Out</th>
-          <th style="background:#E8F5E9;color:#A32D2D;font-size:10px">Fin Rej ⚠</th>
-          <th style="background:#E8F5E9;color:#1B5E20;font-weight:700;font-size:10px">Fin Close</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${sortedPeriods.map(pk=>{
-          const periodLabel=invPeriodLabel(pk);
-          const activeDesigns=designKeys.filter(k=>S.invLedger.some(e=>e[byField]===k&&invPeriodKey(e.date)===pk));
-          if(!activeDesigns.length)return'';
-          return activeDesigns.map((k,ki)=>{
-            const pRows=invBuildPeriodRows(k,byField);
-            const pr=pRows.find(r=>r.pk===pk);
-            if(!pr)return'';
-            let label=k,sublabel='';
-            if(byField==='designName'){const m=S.orders.flatMap(o=>o.designs).find(d=>d.name===k);sublabel=m?m.code:'';}
-            else{const m=S.orders.flatMap(o=>o.designs).find(d=>d.code===k);sublabel=m?m.name:'';}
-            return`<tr>
-              ${ki===0?`<td rowspan="${activeDesigns.length}" style="font-weight:600;color:#534AB7;vertical-align:top;white-space:nowrap;font-size:12px;padding:10px 12px">${esc(periodLabel)}</td>`:''}
-              <td class="inv-td-name" onclick="openInvDetail('${esc(k)}','${byField}')">${esc(label)}${sublabel?` <span style='color:#aaa;font-weight:400;font-size:10px'>[${esc(sublabel)}]</span>`:''}</td>
-              <td style="color:#888;font-size:11px;text-align:center">${pr.openRaw||0}</td>
-              <td style="color:#1D9E75;font-weight:600;text-align:center">${pr.rawIn>0?'+'+pr.rawIn:'—'}</td>
-              <td style="color:#E24B4A;font-weight:600;text-align:center">${pr.rawOut>0?'−'+pr.rawOut:'—'}</td>
-              <td style="color:#A32D2D;font-weight:700;text-align:center">${pr.rawRej>0?'⚠ '+pr.rawRej:'—'}</td>
-              <td style="font-weight:700;color:#F57F17;text-align:center">${pr.closeRaw} pcs</td>
-              <td style="color:#888;font-size:11px;text-align:center">${pr.openSemi||0}</td>
-              <td style="color:#1D9E75;font-weight:600;text-align:center">${pr.semiIn>0?'+'+pr.semiIn:'—'}</td>
-              <td style="color:#E24B4A;font-weight:600;text-align:center">${pr.semiOut>0?'−'+pr.semiOut:'—'}</td>
-              <td style="color:#A32D2D;font-weight:700;text-align:center">${pr.semiRej>0?'⚠ '+pr.semiRej:'—'}</td>
-              <td style="font-weight:700;color:#0D47A1;text-align:center">${pr.closeSemi} pcs</td>
-              <td style="color:#888;font-size:11px;text-align:center">${pr.openFin||0}</td>
-              <td style="color:#1D9E75;font-weight:600;text-align:center">${pr.finIn>0?'+'+pr.finIn:'—'}</td>
-              <td style="color:#E24B4A;font-weight:600;text-align:center">${pr.finOut>0?'−'+pr.finOut:'—'}</td>
-              <td style="color:#A32D2D;font-weight:700;text-align:center">${pr.finRej>0?'⚠ '+pr.finRej:'—'}</td>
-              <td style="font-weight:700;color:#1B5E20;text-align:center">${pr.closeFin} pcs</td>
-            </tr>`;
-          }).join('');
-        }).join('')}
-      </tbody>
-    </table>
-    </div>
-  </div>`;
-}
-
-function setInvPeriod(p){S.invPeriod=p;renderInventory();}
-function setInvGroupBy(g){S.invGroupBy=g;renderInventory();}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ── PHYSICAL STOCK TRACKER ───────────────────────────────────════════════════
-// ══════════════════════════════════════════════════════════════════════════════
-
-// ── Perceptual image hash (8×8 aHash) ────────────────────────────────────────
-function imgHash(dataUrl){
-  return new Promise(resolve=>{
-    const img=new Image();
-    img.onload=()=>{
-      try{
-        const c=document.createElement('canvas');c.width=8;c.height=8;
-        const ctx=c.getContext('2d');ctx.drawImage(img,0,0,8,8);
-        const px=ctx.getImageData(0,0,8,8).data;
-        const gray=[];
-        for(let i=0;i<64;i++)gray.push(0.299*px[i*4]+0.587*px[i*4+1]+0.114*px[i*4+2]);
-        const avg=gray.reduce((a,v)=>a+v,0)/64;
-        resolve(gray.map(v=>v>=avg?'1':'0').join(''));
-      }catch(e){resolve('');}
-    };
-    img.onerror=()=>resolve('');
-    img.src=dataUrl;
-  });
-}
-function hashDist(h1,h2){
-  if(!h1||!h2||h1.length!==h2.length)return 64;
-  let d=0;for(let i=0;i<h1.length;i++)if(h1[i]!==h2[i])d++;return d;
-}
-function hashSimilarity(h1,h2){return Math.round((1-hashDist(h1,h2)/64)*100);}
-
-// ── Render Physical Stock view ────────────────────────────────────────────────
-function renderStockView(container){
-  const todayStr=invIsoDate(new Date());
-  const searchActive=window._stockSearchHash||null;
-
-  // ── 1. Build design map from orders ──────────────────────────────────────
-  // designName → {name, code, varieties: Map(varName→{name,images[],sizes{}})}
-  const designMap=new Map();
-  S.orders.forEach(o=>{
-    (o.designs||[]).forEach(d=>{
-      if(!d.name)return;
-      if(!designMap.has(d.name))designMap.set(d.name,{name:d.name,code:d.code||'',varieties:new Map()});
-      const dm=designMap.get(d.name);
-      if(!dm.code&&d.code)dm.code=d.code;
-      (d.varieties||[]).forEach(v=>{
-        if(!v.name)return;
-        if(!dm.varieties.has(v.name))dm.varieties.set(v.name,{name:v.name,images:[],sizes:{}});
-        const ve=dm.varieties.get(v.name);
-        // Merge images (unique by data string)
-        (v.images||[]).forEach(img=>{if(img.data&&!ve.images.some(x=>x.data===img.data))ve.images.push(img);});
-        // Accumulate sizes across all orders
-        Object.entries(v.sizes||{}).forEach(([sz,qty])=>{ve.sizes[sz]=(ve.sizes[sz]||0)+(parseInt(qty)||0);});
-      });
-    });
-  });
-
-  // ── 2. Also add ledger-only designs (not yet in orders) ──────────────────
-  S.invLedger.forEach(e=>{
-    if(e.designName&&!designMap.has(e.designName))
-      designMap.set(e.designName,{name:e.designName,code:e.designCode||'',varieties:new Map()});
-  });
-
-  // ledger balances not shown in Physical Stock view
-
-  // ── 4. Attach manual opening-balance entries (S.stockItems) ──────────────
-  const manualByDesign={};
-  (S.stockItems||[]).forEach(item=>{
-    if(!item.designName)return;
-    (manualByDesign[item.designName]||(manualByDesign[item.designName]=[])).push(item);
-    if(!designMap.has(item.designName)){
-      const bal=invBalance(item.designName,'designName',todayStr);
-      designMap.set(item.designName,{name:item.designName,code:item.designCode||'',varieties:new Map(),
-        ledgerFin:bal.fin,ledgerRaw:bal.raw,ledgerSemi:bal.semi});
-    }
-  });
-
-  // ── 5. Sort / filter ─────────────────────────────────────────────────────
-  const textQ=(window._stockTextSearch||'').trim().toLowerCase();
-  let designs=[...designMap.values()];
-  if(searchActive){
-    designs=designs.map(dm=>{
-      let bestSim=0;
-      dm.varieties.forEach(v=>(v.images||[]).forEach(img=>{
-        const s=hashSimilarity(searchActive,img.hash||'');if(s>bestSim)bestSim=s;
-      }));
-      (manualByDesign[dm.name]||[]).forEach(item=>(item.images||[]).forEach(img=>{
-        const s=hashSimilarity(searchActive,img.hash||'');if(s>bestSim)bestSim=s;
-      }));
-      return{...dm,_sim:bestSim};
-    }).sort((a,b)=>b._sim-a._sim);
-  } else {
-    if(textQ) designs=designs.filter(dm=>dm.name.toLowerCase().includes(textQ)||(dm.code||'').toLowerCase().includes(textQ));
-    designs.sort((a,b)=>a.name.localeCompare(b.name));
-  }
-
-  // ── 7. Render design cards ────────────────────────────────────────────────
-  const galleryHtml=designs.length?designs.map(dm=>{
-    const varieties=[...dm.varieties.values()];
-    const manual=manualByDesign[dm.name]||[];
-    const simBadge=searchActive&&dm._sim!=null?`<div class="match-badge">${dm._sim}% match</div>`:'';
-
-    // First available image (from any variety or manual entry)
-    const firstImg=(varieties.find(v=>v.images&&v.images.length)||{images:[]}).images[0]?.data
-      ||(manual[0]?.images||[])[0]?.data||'';
-
-    // Variety rows with image + sizes
-    const varRowsHtml=varieties.map(v=>{
-      const sizes=v.sizes||{};
-      const totalVarPcs=Object.values(sizes).reduce((a,b)=>a+(parseInt(b)||0),0);
-      const sizeChips=Object.entries(sizes).filter(([,val])=>parseInt(val)>0)
-        .map(([sz,val])=>`<span class="stock-size-chip">${sz}: ${val}</span>`).join('');
-      const imgSrc=(v.images&&v.images.length)?v.images[0].data:'';
-      return`<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-bottom:1px solid #EEEDFE;background:#fafafd">
-        <div style="width:48px;height:48px;border-radius:8px;overflow:hidden;flex-shrink:0;border:1.5px solid #D0CCF5;background:#f4f3ef;display:flex;align-items:center;justify-content:center">
-          ${imgSrc?`<img loading="lazy" src="${imgSrc}" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in" onclick="openLbDirect('${imgSrc}')">`:`<span style="font-size:16px;color:#ccc">🖼️</span>`}
-        </div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:600;color:#3C3489;margin-bottom:3px">🧵 ${esc(v.name)}</div>
-          <div class="stock-size-chips" style="margin-bottom:2px">${sizeChips||'<span style="font-size:10px;color:#aaa">No size data</span>'}</div>
-          <span style="font-size:10px;color:#0F6E56;font-weight:600">Order qty: ${totalVarPcs} pcs</span>
-        </div>
-      </div>`;
-    }).join('');
-
-    // Manual opening balance rows
-    const manualHtml=manual.map(item=>{
-      const tot=Object.values(item.sizes||{}).reduce((a,v)=>a+(parseInt(v)||0),0);
-      const sizeChips=Object.entries(item.sizes||{}).filter(([,v])=>parseInt(v)>0)
-        .map(([sz,v])=>`<span class="stock-size-chip" style="background:#FFF3CD;color:#7a4800">${sz}:${v}</span>`).join('');
-      return`<div style="padding:7px 10px;background:linear-gradient(135deg,#FFF8E1,#FFF3CD);border-bottom:1px solid #FFD54F;font-size:11px">
-        <div style="font-weight:600;color:#854F0B;margin-bottom:3px">📋 Opening Balance · ${esc(item.variety||'All Varieties')} · ${item.date||''}</div>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:3px">${sizeChips}</div>
-        <div style="color:#0F6E56;font-weight:700">Total: ${tot} pcs</div>
-        ${item.notes?`<div style="color:#aaa;font-size:10px;margin-top:2px">${esc(item.notes)}</div>`:''}
-        <div style="margin-top:5px;display:flex;gap:5px">
-          <button class="icon-btn sm" onclick="openEditStockModal('${item.id}')">✏️ Edit</button>
-          <button class="icon-btn sm danger" onclick="deleteStockItem('${item.id}')">✕ Delete</button>
-        </div>
-      </div>`;
-    }).join('');
-
-
-    return`<div class="stock-card" style="position:relative">
-      ${simBadge?`<div style="position:absolute;top:8px;right:8px;z-index:2">${simBadge}</div>`:''}
-      <div class="stock-card-img" style="${firstImg?'cursor:zoom-in':''}" ${firstImg?`onclick="openLbDirect('${firstImg}')"`:''}>
-        ${firstImg?`<img loading="lazy" src="${firstImg}" alt="${esc(dm.name)}">`:`<span style="font-size:32px;color:#D3D1C7">🖼️</span>`}
-      </div>
-      <div class="stock-card-body">
-        <div class="stock-card-title">${esc(dm.code||dm.name)}</div>
-        ${dm.code?`<div style="font-size:11px;color:#888;font-weight:400;margin-bottom:6px">${esc(dm.name)}</div>`:''}
-        <!-- Variety breakdown from orders -->
-        ${varieties.length?`<div style="border:1.5px solid #D0CCF5;border-radius:10px;overflow:hidden;margin-bottom:8px">
-          <div style="background:linear-gradient(135deg,#534AB7,#3C3489);color:#fff;font-size:10px;font-weight:700;padding:5px 10px;text-transform:uppercase;letter-spacing:.04em">📋 Variety Breakdown — from Orders</div>
-          ${varRowsHtml}
-        </div>`:''}
-        ${manualHtml?`<div style="border:1.5px solid #FFD54F;border-radius:10px;overflow:hidden;margin-bottom:8px">${manualHtml}</div>`:''}
-        <div class="stock-card-actions" style="margin-top:4px">
-          <button class="icon-btn" onclick="openAddStockModal(true)" style="font-size:11px">📋 Add Opening Balance</button>
-        </div>
-      </div>
-    </div>`;
-  }).join(''):`<div class="stock-empty">No designs found yet.<br>Create orders with design varieties, or add opening balances to get started.</div>`;
-
-  const searchResultLabel=searchActive?`<div style="font-size:12px;color:#0F6E56;font-weight:600;margin-bottom:8px">🔍 Showing results sorted by image similarity — <button class="icon-btn" onclick="clearStockSearch()">✕ Clear search</button></div>`:'';
-
-  container.innerHTML+=`
-  <div class="stock-toolbar">
-    <div>
-      <strong style="color:#534AB7;font-size:13px">📦 Physical Stock</strong>
-    </div>
-    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-      <button onclick="openAddStockModal(true)" style="background:#534AB7;color:#fff;border:none;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer">📋 Add Opening Balance</button>
-      <button class="icon-btn" onclick="exportStockExcel()">📥 Export Excel</button>
-    </div>
-  </div>
-
-  <!-- Designs count -->
-  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-    <div style="background:linear-gradient(135deg,#EEEDFE,#E4E2F8);border:1.5px solid #AFA9EC;border-radius:12px;padding:11px 18px;text-align:center;min-width:100px">
-      <div style="font-size:22px;font-weight:800;color:#3C3489">${designs.length}</div>
-      <div style="font-size:10px;font-weight:700;color:#534AB7;text-transform:uppercase;letter-spacing:.04em">🎨 Designs</div>
-    </div>
-  </div>
-
-  <!-- Text search by code or name -->
-  <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
-    <input type="text" id="stock-text-search"
-      placeholder="🔎 Search by design code or name..."
-      value="${esc(window._stockTextSearch||'')}"
-      oninput="window._stockTextSearch=this.value;renderInventory()"
-      style="flex:1;padding:9px 14px;border:1.5px solid #AFA9EC;border-radius:10px;font-size:13px;outline:none;color:#1a1916;background:#fff">
-    ${(window._stockTextSearch||'').trim()?`<button class="icon-btn" onclick="window._stockTextSearch='';renderInventory()">✕ Clear</button>`:''}
-  </div>
-
-  <div class="stock-img-search" id="stock-search-zone"
-    ondragover="event.preventDefault();this.classList.add('drag-over')"
-    ondragleave="this.classList.remove('drag-over')"
-    ondrop="handleStockImgDrop(event)"
-    onclick="document.getElementById('stock-search-inp').click()">
-    <div style="font-size:24px;margin-bottom:6px">🔍</div>
-    <strong style="font-size:12px">Search by image — upload a photo of the design variety</strong>
-    <p style="font-size:11px;color:#888;margin-top:4px">Drop image here or click · Cards sorted by visual similarity</p>
-  </div>
-  <input type="file" id="stock-search-inp" accept="image/*" style="display:none" onchange="handleStockSearchFile(this)">
-
-  ${searchResultLabel}
-  <div class="stock-gallery">${galleryHtml}</div>`;
-  if((window._stockTextSearch||'').trim()){
-    setTimeout(()=>{const el=document.getElementById('stock-text-search');if(el){const v=el.value.length;el.focus();el.setSelectionRange(v,v);}},0);
-  }
-}
-
-function clearStockSearch(){window._stockSearchHash=null;renderInventory();}
-
-function handleStockImgDrop(e){
-  e.preventDefault();document.getElementById('stock-search-zone').classList.remove('drag-over');
-  const file=e.dataTransfer.files[0];if(file&&file.type.startsWith('image/'))runStockImageSearch(file);
-}
-function handleStockSearchFile(inp){const file=inp.files[0];if(file)runStockImageSearch(file);inp.value='';}
-function runStockImageSearch(file){
-  const zone=document.getElementById('stock-search-zone');
-  if(zone)zone.innerHTML='<div style="font-size:12px;color:#534AB7;font-weight:600">⏳ Analysing image…</div>';
-  const reader=new FileReader();
-  reader.onload=async ev=>{
-    const hash=await imgHash(ev.target.result);
-    window._stockSearchHash=hash;
-    renderInventory();
-  };
-  reader.readAsDataURL(file);
-}
-
-// ── Add / Edit Stock Modal ────────────────────────────────────────────────────
-function openAddStockModal(isOpening,editId){
-  const existing=editId?(S.stockItems||[]).find(x=>x.id===editId):null;
-  const isOb=existing?existing.isOpeningBalance:!!isOpening;
-  const defSizes=(existing&&existing.sizes)?Object.keys(existing.sizes):['2/4','2/6','2/8','2/10','2/12','2/14'];
-  window._stockModalSizes=[...defSizes];
-  window._stockModalImages=existing?JSON.parse(JSON.stringify(existing.images||[])):[];
-
-  const sizeRowsHtml=()=>window._stockModalSizes.map((sz,i)=>`
-    <div style="display:flex;align-items:center;gap:8px">
-      <span style="font-size:12px;font-weight:600;color:#534AB7;min-width:40px">${sz}</span>
-      <input type="number" min="0" value="${existing&&existing.sizes&&existing.sizes[sz]!=null?existing.sizes[sz]:0}"
-        id="stock-sz-${i}" style="width:90px" placeholder="0">
-      <button class="icon-btn danger" style="font-size:10px;padding:2px 6px" onclick="removeStockSize(${i})">✕</button>
-    </div>`).join('');
-
-  const mc=document.getElementById('modal-container');
-  mc.innerHTML=`<div class="modal-overlay" onclick="if(event.target===this)closeModal()">
-    <div class="modal" style="width:520px">
-      <div class="modal-header">
-        <div class="modal-icon" style="background:#EEEDFE;color:#534AB7">📦</div>
-        <h3>${editId?'Edit Stock Entry':(isOb?'Add Opening Balance':'Add Stock Entry')}</h3>
-      </div>
-
-      ${isOb?`<div style="background:#EEEDFE;border-radius:8px;padding:8px 12px;font-size:11px;color:#3C3489;font-weight:600;margin-bottom:12px">
-        📋 Opening Balance — stock on hand at the start of FY 2026-27 (1 Apr 2026)
-      </div>`:''}
-
-      <div class="field-row">
-        <div class="field-group">
-          <label>Design name</label>
-          <input id="stk-dname" value="${esc(existing?existing.designName:'')}" placeholder="e.g. Mogra Twist" list="stk-dname-list">
-          <datalist id="stk-dname-list">${(S.vocabulary.dnames||[]).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-        </div>
-        <div class="field-group" style="max-width:140px">
-          <label>Design code</label>
-          <input id="stk-dcode" value="${esc(existing?existing.designCode:'')}" placeholder="e.g. MG-22" list="stk-dcode-list">
-          <datalist id="stk-dcode-list">${(S.vocabulary.dcodes||[]).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
-        </div>
-      </div>
-      <div class="field-row">
-        <div class="field-group">
-          <label>Variety name</label>
-          <input id="stk-variety" value="${esc(existing?existing.variety:'')}" placeholder="e.g. Classic Gold">
-        </div>
-        <div class="field-group" style="max-width:155px">
-          <label>Date ${isOb?'(as of)':'(entry date)'}</label>
-          <input type="date" id="stk-date" value="${existing?existing.date:'2026-04-01'}">
-        </div>
-      </div>
-
-      <div style="font-size:11px;color:#3C3489;font-weight:600;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">
-        <span>📏 Quantity by size</span>
-        <button class="icon-btn" onclick="addStockSize()">+ Add size</button>
-      </div>
-      <div id="stock-size-rows" style="display:flex;flex-direction:column;gap:6px;background:#f0efff;border-radius:8px;padding:10px;margin-bottom:12px">
-        ${sizeRowsHtml()}
-      </div>
-
-      <div style="font-size:11px;color:#3C3489;font-weight:600;margin-bottom:6px">📷 Images of this variety</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px" id="stk-img-preview">
-        ${window._stockModalImages.map((im,i)=>`<div style="position:relative">
-          <img loading="lazy" src="${im.data}" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid #AFA9EC;cursor:pointer" onclick="openLbDirect('${im.data}')">
-          <button style="position:absolute;top:-5px;right:-5px;width:18px;height:18px;border-radius:50%;border:none;background:#E24B4A;color:#fff;font-size:10px;cursor:pointer;padding:0;line-height:1" onclick="removeStockImg(${i})">✕</button>
-        </div>`).join('')}
-        <label style="width:72px;height:72px;border:2px dashed #AFA9EC;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font-size:10px;color:#888;gap:4px" for="stk-img-inp">
-          <span style="font-size:22px">📷</span>Add
-        </label>
-        <input type="file" id="stk-img-inp" accept="image/*" multiple style="display:none" onchange="handleStockImgUpload(this)">
-      </div>
-
-      <div class="field-group">
-        <label>Notes (optional)</label>
-        <input id="stk-notes" value="${esc(existing?existing.notes||'':'')}" placeholder="Any remarks about this stock entry">
-      </div>
-
-      <div class="modal-actions">
-        <button onclick="closeModal()">Cancel</button>
-        <button class="primary" onclick="saveStockItem('${editId||''}',${isOb})">${editId?'Save changes':'Add entry'}</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-function addStockSize(){
-  const last=window._stockModalSizes[window._stockModalSizes.length-1]||'2/12';
-  const next='2/'+(parseInt(last.split('/')[1]||12)+2);
-  window._stockModalSizes.push(next);
-  refreshStockSizeRows();
-}
-function removeStockSize(i){window._stockModalSizes.splice(i,1);refreshStockSizeRows();}
-function refreshStockSizeRows(){
-  const wrap=document.getElementById('stock-size-rows');if(!wrap)return;
-  wrap.innerHTML=window._stockModalSizes.map((sz,i)=>`
-    <div style="display:flex;align-items:center;gap:8px">
-      <span style="font-size:12px;font-weight:600;color:#534AB7;min-width:40px">${sz}</span>
-      <input type="number" min="0" value="0" id="stock-sz-${i}" style="width:90px" placeholder="0">
-      <button class="icon-btn danger" style="font-size:10px;padding:2px 6px" onclick="removeStockSize(${i})">✕</button>
-    </div>`).join('');
-}
-
-async function handleStockImgUpload(inp){
-  const files=Array.from(inp.files);
-  for(const file of files){
-    await new Promise(resolve=>{
-      const reader=new FileReader();
-      reader.onload=async ev=>{
-        const compressed=await compressImageToThumb(ev.target.result);
-        const r2url=await uploadToR2(compressed);
-        window._stockModalImages.push({data:r2url||compressed,name:file.name});
-        resolve();
-      };reader.readAsDataURL(file);
-    });
-  }
-  inp.value='';
-  // refresh preview
-  const prev=document.getElementById('stk-img-preview');
-  if(prev)prev.innerHTML=window._stockModalImages.map((im,i)=>`<div style="position:relative">
-    <img loading="lazy" src="${im.data}" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1.5px solid #AFA9EC;cursor:pointer" onclick="openLbDirect('${im.data}')">
-    <button style="position:absolute;top:-5px;right:-5px;width:18px;height:18px;border-radius:50%;border:none;background:#E24B4A;color:#fff;font-size:10px;cursor:pointer;padding:0;line-height:1" onclick="removeStockImg(${i})">✕</button>
-  </div>`).join('')+`<label style="width:72px;height:72px;border:2px dashed #AFA9EC;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;font-size:10px;color:#888;gap:4px" for="stk-img-inp">
-    <span style="font-size:22px">📷</span>Add
-  </label><input type="file" id="stk-img-inp" accept="image/*" multiple style="display:none" onchange="handleStockImgUpload(this)">`;
-}
-function removeStockImg(i){window._stockModalImages.splice(i,1);const prev=document.getElementById('stk-img-preview');if(prev){const fakeInp=document.createElement('input');fakeInp.style.display='none';handleStockImgUpload(fakeInp);}}
-
-async function saveStockItem(editId,isOb){
-  const dname=document.getElementById('stk-dname').value.trim();
-  const dcode=document.getElementById('stk-dcode').value.trim();
-  const variety=document.getElementById('stk-variety').value.trim();
-  const date=document.getElementById('stk-date').value;
-  const notes=document.getElementById('stk-notes').value.trim();
-  if(!dname||!variety){alert('Design name and Variety name are required.');return;}
-  const sizes={};
-  window._stockModalSizes.forEach((sz,i)=>{
-    const inp=document.getElementById('stock-sz-'+i);
-    sizes[sz]=parseInt(inp?inp.value:0)||0;
-  });
-  if(!S.stockItems)S.stockItems=[];
-  if(editId){
-    const idx=S.stockItems.findIndex(x=>x.id===editId);
-    if(idx>=0)S.stockItems[idx]={...S.stockItems[idx],designName:dname,designCode:dcode,variety,sizes,date,isOpeningBalance:!!isOb,notes,images:window._stockModalImages};
-  } else {
-    S.stockItems.push({id:uid(),designName:dname,designCode:dcode,variety,sizes,date,isOpeningBalance:!!isOb,notes,images:window._stockModalImages});
-  }
-  save();closeModal();renderInventory();
-}
-function openEditStockModal(id){openAddStockModal(false,id);}
-function deleteStockItem(id){
-  if(!confirm('Delete this stock entry? This cannot be undone.'))return;
-  S.stockItems=(S.stockItems||[]).filter(x=>x.id!==id);
-  save();renderInventory();
-}
-
-// ── Excel Export ──────────────────────────────────────────────────────────────
-function exportStockExcel(){
-  if(typeof XLSX==='undefined'){alert('SheetJS not loaded.');return;}
-  const items=S.stockItems||[];
-  if(!items.length){alert('No stock entries to export.');return;}
-
-  // Collect all sizes across all items
-  const allSizes=[...new Set(items.flatMap(it=>Object.keys(it.sizes||{})))].sort((a,b)=>{
-    const pa=parseInt(a.split('/')[1]||0),pb=parseInt(b.split('/')[1]||0);return pa-pb;
-  });
-
-  const today=new Date().toISOString().split('T')[0];
-  const sheetData=[
-    [`🪬 Bangle Production Tracker — Physical Stock Report as of ${today}`],
-    [`Generated: ${new Date().toLocaleString()}`],
-    [],
-    ['Design Name','Design Code','Variety','Type','Date','Notes',...allSizes,'Total Pcs'],
-    ...items.map(it=>{
-      const total=Object.values(it.sizes||{}).reduce((a,v)=>a+(parseInt(v)||0),0);
-      return[
-        it.designName||'',it.designCode||'',it.variety||'',
-        it.isOpeningBalance?'Opening Balance':'Stock Entry',
-        it.date||'',it.notes||'',
-        ...allSizes.map(sz=>parseInt((it.sizes||{})[sz])||0),
-        total
-      ];
-    }),
-    [],
-    // Summary row — totals per size
-    ['','','','TOTAL','','', ...allSizes.map(sz=>items.reduce((a,it)=>a+(parseInt((it.sizes||{})[sz])||0),0)),
-      items.reduce((a,it)=>a+Object.values(it.sizes||{}).reduce((b,v)=>b+(parseInt(v)||0),0),0)
-    ]
-  ];
-
-  const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.aoa_to_sheet(sheetData);
-  ws['!cols']=[{wch:20},{wch:14},{wch:18},{wch:16},{wch:12},{wch:22},...allSizes.map(()=>({wch:8})),{wch:10}];
-  const lc=5+allSizes.length+1;
-  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:lc}},{s:{r:1,c:0},e:{r:1,c:lc}}];
-  XLSX.utils.book_append_sheet(wb,ws,'Physical Stock');
-  XLSX.writeFile(wb,`Physical_Stock_${today}.xlsx`);
-}
-
-// ── ADD INVENTORY ENTRY MODAL ─────────────────────────────────────────────────
-function openAddInvEntry(prefill){
-  prefill=prefill||{};
-  const mc=document.getElementById('modal-container');
-  // Build design options
-  const allDesigns=[];
-  S.orders.forEach(o=>o.designs.forEach(d=>{
-    if(!allDesigns.some(x=>x.name===d.name&&x.code===d.code))
-      allDesigns.push({name:d.name,code:d.code,orderId:o.id});
-  }));
-  allDesigns.sort((a,b)=>a.name.localeCompare(b.name));
-
-  mc.innerHTML=`<div class="modal-overlay" onclick="if(event.target===this)closeModal()">
-    <div class="modal" style="width:580px">
-      <div class="modal-header">
-        <div class="modal-icon" style="background:#E8F5E9;color:#2E7D32">📦</div>
-        <h3>Add Inventory Movement</h3>
-      </div>
-      <p style="font-size:12px;color:#666;margin-bottom:14px">Record a raw, semi-finished, or finished goods movement against a design.</p>
-
-      <div class="field-row">
-        <div class="field-group">
-          <label>Date <span style="color:#A32D2D">*</span></label>
-          <input type="date" id="inv-date" value="${prefill.date||new Date().toISOString().split('T')[0]}">
-        </div>
-        <div class="field-group">
-          <label>Design <span style="color:#A32D2D">*</span></label>
-          <select id="inv-design" onchange="invUpdateDesignFields()">
-            <option value="">— Select design —</option>
-            ${allDesigns.map(d=>`<option value="${esc(d.name)}|${esc(d.code)}"${prefill.designName===d.name?' selected':''}>${esc(d.name)} [${esc(d.code)}]</option>`).join('')}
-          </select>
-        </div>
-      </div>
-
-      <div class="field-row">
-        <div class="field-group" style="max-width:120px">
-          <label>Design Name</label>
-          <input id="inv-dname" placeholder="Auto-filled" readonly style="background:#f7f6f2;color:#888">
-        </div>
-        <div class="field-group" style="max-width:120px">
-          <label>Design Code</label>
-          <input id="inv-dcode" placeholder="Auto-filled" readonly style="background:#f7f6f2;color:#888">
-        </div>
-      </div>
-
-      <div class="field-row">
-        <div class="field-group">
-          <label>Movement Type <span style="color:#A32D2D">*</span></label>
-          <select id="inv-type" onchange="invToggleQtyFields()">
-            <option value="">— Select type —</option>
-            <optgroup label="📦 RAW (Pipes — in pcs)">
-              <option value="raw_in">Raw In — Pipes received (pcs)</option>
-              <option value="raw_out">Raw Out — Pipes sent to karigar (pcs)</option>
-            </optgroup>
-            <optgroup label="🔧 SEMI-FINISHED (pcs)">
-              <option value="semi_in">Semi In — Designed pieces received (pcs)</option>
-              <option value="semi_out">Semi Out — Sent to finished (pcs)</option>
-            </optgroup>
-            <optgroup label="✅ FINISHED (pcs)">
-              <option value="fin_in">Finished In — Packaged &amp; ready stock (pcs)</option>
-              <option value="fin_out">Finished Out — Dispatched to client (pcs)</option>
-            </optgroup>
-          </select>
-        </div>
-      </div>
-
-      <div id="inv-qty-raw" style="display:none">
-        <div class="field-row">
-          <div class="field-group" style="max-width:160px">
-            <label>Quantity (pcs) <span style="color:#A32D2D">*</span></label>
-            <input type="number" id="inv-qty-kg" min="0" step="1" placeholder="e.g. 200">
-          </div>
-          <div class="field-group">
-            <label>Vendor / Party</label>
-            <input id="inv-vendor" placeholder="e.g. Ram Metal Suppliers">
-          </div>
-        </div>
-      </div>
-      <div id="inv-qty-sets" style="display:none">
-        <div class="field-row">
-          <div class="field-group" style="max-width:160px">
-            <label>Quantity (pieces) <span style="color:#A32D2D">*</span></label>
-            <input type="number" id="inv-qty-pcs" min="0" step="1" placeholder="e.g. 500">
-          </div>
-          <div class="field-group">
-            <label>Vendor / Party</label>
-            <input id="inv-vendor2" placeholder="e.g. Ali Karigar Works">
-          </div>
-        </div>
-      </div>
-
-      <div class="field-group" style="margin-bottom:10px">
-        <label>Linked Order ID <span style="font-size:10px;color:#aaa">(optional)</span></label>
-        <select id="inv-order">
-          <option value="">— None —</option>
-          ${S.orders.map(o=>`<option value="${o.id}">${esc(o.orderId)} — ${esc(o.client)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field-group" style="margin-bottom:14px">
-        <label>Notes <span style="font-size:10px;color:#aaa">(optional)</span></label>
-        <textarea id="inv-note" class="notes-area" placeholder="e.g. Received from Ram Metal, 3 bundles of 25/8 pipes" style="min-height:48px"></textarea>
-      </div>
-
-      <div id="inv-err" style="display:none;background:#FCEBEB;border:1px solid #F09595;border-radius:8px;padding:8px 12px;font-size:12px;color:#A32D2D;margin-bottom:10px"></div>
-
-      <div class="modal-actions">
-        <button onclick="closeModal()">Cancel</button>
-        <button class="primary" onclick="saveInvEntry()">💾 Save Movement</button>
-      </div>
-    </div>
-  </div>`;
-  // Pre-fill if design passed
-  if(prefill.designName){
-    const sel=document.getElementById('inv-design');
-    document.getElementById('inv-dname').value=prefill.designName||'';
-    document.getElementById('inv-dcode').value=prefill.designCode||'';
-  }
-}
-
-function invUpdateDesignFields(){
-  const sel=document.getElementById('inv-design');
-  const val=sel.value;
-  if(!val){document.getElementById('inv-dname').value='';document.getElementById('inv-dcode').value='';return;}
-  const[name,code]=val.split('|');
-  document.getElementById('inv-dname').value=name||'';
-  document.getElementById('inv-dcode').value=code||'';
-}
-
-function invToggleQtyFields(){
-  const t=document.getElementById('inv-type').value;
-  const isRaw=t==='raw_in'||t==='raw_out';
-  document.getElementById('inv-qty-raw').style.display=isRaw?'':'none';
-  document.getElementById('inv-qty-sets').style.display=(!t||isRaw)?'none':'';
-}
-
-function saveInvEntry(){
-  const date=document.getElementById('inv-date').value;
-  const designVal=document.getElementById('inv-design').value;
-  const type=document.getElementById('inv-type').value;
-  const errEl=document.getElementById('inv-err');
-  errEl.style.display='none';
-
-  if(!date||!designVal||!type){errEl.textContent='Please fill in Date, Design, and Movement Type.';errEl.style.display='block';return;}
-  const[designName,designCode]=designVal.split('|');
-  // All types now use integer pieces
-  const isRaw=type==='raw_in'||type==='raw_out';
-  const qtyEl=isRaw?document.getElementById('inv-qty-kg'):document.getElementById('inv-qty-pcs');
-  const vendorEl=isRaw?document.getElementById('inv-vendor'):document.getElementById('inv-vendor2');
-  const qty=parseInt(qtyEl.value)||0;
-  const vendor=vendorEl.value.trim();
-  if(qty<=0){errEl.textContent='Please enter a valid quantity in pcs.';errEl.style.display='block';return;}
-  const orderId=document.getElementById('inv-order').value;
-  const note=document.getElementById('inv-note').value.trim();
-  const entry={id:uid(),date,designName,designCode,type,qty,qtyKg:0,qtySets:qty,vendor,orderId,note,source:'manual'};
-  S.invLedger.push(entry);
-  S.invLedger.sort((a,b)=>a.date.localeCompare(b.date));
-  audit('Inventory',`${INV_TYPE_META[type].label}: ${designName} [${designCode}] — ${qty} pcs`);
-  save();closeModal();renderInventory();
-}
-
-// ── INVENTORY DETAIL MODAL ────────────────────────────────────────────────────
-function openInvDetail(designKey,byField){
-  const mc=document.getElementById('modal-container');
-  const field=byField||'designName';
-  const entries=S.invLedger.filter(e=>e[field]===designKey).sort((a,b)=>a.date.localeCompare(b.date));
-
-  // Find display label
-  let mainLabel=designKey,subLabel='';
-  if(field==='designName'){const m=S.orders.flatMap(o=>o.designs).find(d=>d.name===designKey);subLabel=m?m.code:'';}
-  else{const m=S.orders.flatMap(o=>o.designs).find(d=>d.code===designKey);subLabel=m?m.name:'';}
-
-  // Running balance timeline
-  let runRaw=0,runSemi=0,runFin=0;
-  const timeline=entries.map(e=>{
-    const m=INV_TYPE_META[e.type];if(!m)return null;
-    const val=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-    if(m.col==='raw')runRaw=Math.max(0,runRaw+m.sign*val);
-    else if(m.col==='semi')runSemi=Math.max(0,runSemi+m.sign*val);
-    else runFin=Math.max(0,runFin+m.sign*val);
-    const linkedOrder=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-    return{e,m,val,runRaw,runSemi,runFin,linkedOrder};
-  }).filter(Boolean);
-
-  // Period rows
-  const pRows=invBuildPeriodRows(designKey,field);
-
-  mc.innerHTML=`<div class="modal-overlay" onclick="if(event.target===this)closeModal()">
-    <div class="modal" style="width:780px">
-      <div class="modal-header">
-        <div class="modal-icon" style="background:#EEEDFE;color:#534AB7">🗄️</div>
-        <h3>${esc(mainLabel)} ${subLabel?`<span style='font-size:12px;font-weight:400;color:#888'>[${esc(subLabel)}]</span>`:''}</h3>
-        <button class="sm" style="margin-left:auto" onclick="openAddInvEntry({designName:'${esc(mainLabel)}',designCode:'${esc(subLabel)}'});closeModal();">➕ Add Entry</button>
-      </div>
-
-      <!-- Current balances -->
-      <div class="inv-bal-row">
-        <div class="inv-bal-item">
-          <label>📦 Raw Stock</label>
-          <strong style="color:#F57F17">${(()=>{const b=invBalance(designKey,field,invIsoDate(new Date()));return b.raw.toLocaleString();})()}&nbsp;pcs</strong>
-        </div>
-        <div class="inv-bal-item">
-          <label>🔧 Semi-Finished</label>
-          <strong style="color:#1565C0">${(()=>{const b=invBalance(designKey,field,invIsoDate(new Date()));return b.semi.toLocaleString();})()}&nbsp;pcs</strong>
-        </div>
-        <div class="inv-bal-item">
-          <label>✅ Finished</label>
-          <strong style="color:#2E7D32">${(()=>{const b=invBalance(designKey,field,invIsoDate(new Date()));return b.fin.toLocaleString();})()}&nbsp;pcs</strong>
-        </div>
-        <div class="inv-bal-item">
-          <label>📋 Total Movements</label>
-          <strong>${entries.length}</strong>
-        </div>
-      </div>
-
-      <!-- Size-wise breakdown from orders -->
-      ${(()=>{
-        // Find all designs matching this key across all orders
-        const matchingDesigns=S.orders.flatMap(o=>o.designs.filter(d=>field==='designName'?d.name===designKey:d.code===designKey).map(d=>({o,d})));
-        if(!matchingDesigns.length)return '';
-        // Collect all sizes
-        const allSizes=[...new Set(matchingDesigns.flatMap(({d})=>Object.keys(d.sizes||{})))].sort((a,b)=>{const pa=parseInt(a.split('/')[1]||0),pb=parseInt(b.split('/')[1]||0);return pa-pb;});
-        if(!allSizes.length)return '';
-        // Aggregate variety-level quantities per size from all matching orders
-        const sizeQty={};
-        const varietyRows=[];
-        matchingDesigns.forEach(({o,d})=>{
-          (d.varieties||[]).forEach(v=>{
-            const row={orderLabel:o.orderId+' – '+o.client,variety:v.name||'—',sizes:{},images:v.images||[]};
-            allSizes.forEach(sz=>{const q=parseInt((v.sizes||{})[sz])||0;sizeQty[sz]=(sizeQty[sz]||0)+q;row.sizes[sz]=q;});
-            row.total=Object.values(row.sizes).reduce((a,v)=>a+v,0);
-            if(row.total>0)varietyRows.push(row);
-          });
-        });
-        if(!varietyRows.length)return '';
-        // Merge varieties with same name for image display (show first image per variety name)
-        const varImgMap={};
-        varietyRows.forEach(r=>{if(!varImgMap[r.variety]&&r.images&&r.images.length)varImgMap[r.variety]=r.images[0].data;});
-        return`<div style="margin-bottom:12px">
-          <div style="font-size:12px;font-weight:700;color:#534AB7;margin-bottom:8px;display:flex;align-items:center;gap:8px">
-            📏 Size-wise Breakdown by Variety
-            <span style="font-size:10px;font-weight:400;color:#888">from all orders for this design</span>
-          </div>
-          <div style="overflow-x:auto;border-radius:12px;border:1.5px solid #D0CCF5;box-shadow:0 2px 8px rgba(83,74,183,.07)">
-          <table style="width:100%;border-collapse:collapse;font-size:11px;min-width:500px">
-            <thead>
-              <tr style="background:linear-gradient(135deg,#534AB7,#3C3489);color:#fff">
-                <th style="padding:8px 10px;text-align:left;white-space:nowrap">Order</th>
-                <th style="padding:8px 10px;text-align:left;white-space:nowrap">📷 Variety</th>
-                ${allSizes.map(sz=>`<th style="padding:8px 8px;text-align:center;white-space:nowrap">${sz}</th>`).join('')}
-                <th style="padding:8px 10px;text-align:center">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${varietyRows.map((r,ri)=>{
-                const imgSrc=varImgMap[r.variety]||'';
-                const imgHtml=imgSrc?`<img loading="lazy" src="${imgSrc}" onclick="openLbDirect('${imgSrc}')" style="width:32px;height:32px;border-radius:6px;object-fit:cover;border:1.5px solid #D0CCF5;cursor:zoom-in;vertical-align:middle;margin-right:5px">`
-                  :`<span style="display:inline-block;width:32px;height:32px;border-radius:6px;border:1.5px dashed #D0CCF5;background:#f7f6ff;text-align:center;line-height:32px;font-size:14px;vertical-align:middle;margin-right:5px;color:#ccc">🖼️</span>`;
-                return`<tr style="border-bottom:1px solid #EEEDFE;background:${ri%2?'#fafafd':'#fff'}">
-                  <td style="padding:6px 10px;font-size:10px;color:#888;white-space:nowrap">${esc(r.orderLabel)}</td>
-                  <td style="padding:6px 10px;font-weight:600;color:#3C3489;white-space:nowrap">${imgHtml}${esc(r.variety)}</td>
-                  ${allSizes.map(sz=>`<td style="padding:6px 8px;text-align:center;color:${r.sizes[sz]>0?'#1a1916':'#ccc'};font-weight:${r.sizes[sz]>0?'600':'400'}">${r.sizes[sz]>0?r.sizes[sz]:'—'}</td>`).join('')}
-                  <td style="padding:6px 10px;text-align:center;font-weight:700;color:#534AB7;background:#EEEDFE">${r.total}</td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-            <tfoot>
-              <tr style="background:linear-gradient(135deg,#EEEDFE,#E4E2F8);font-weight:700;border-top:2px solid #AFA9EC">
-                <td colspan="2" style="padding:7px 10px;color:#534AB7;font-size:11px">Grand Total →</td>
-                ${allSizes.map(sz=>`<td style="padding:7px 8px;text-align:center;color:#3C3489;font-weight:800">${sizeQty[sz]||0}</td>`).join('')}
-                <td style="padding:7px 10px;text-align:center;background:#534AB7;color:#fff;font-size:12px;font-weight:800">${Object.values(sizeQty).reduce((a,v)=>a+v,0)}</td>
-              </tr>
-            </tfoot>
-          </table>
-          </div>
-        </div>`;
-      })()}
-
-      <!-- Period summary table -->
-      ${pRows.length?`<div style="font-size:12px;font-weight:600;color:#534AB7;margin-bottom:6px">📅 ${S.invPeriod==='weekly'?'Weekly':S.invPeriod==='yearly'?'Yearly':'Monthly'} Summary</div>
-      <div style="overflow-x:auto;margin-bottom:14px;border-radius:10px;border:1.5px solid #AFA9EC">
-      <table style="width:100%;border-collapse:collapse;font-size:11px;min-width:740px">
-        <thead><tr style="background:#534AB7;color:#fff">
-          <th style="padding:7px 10px;text-align:left">Period</th>
-          <th style="padding:7px 6px">R.Open</th><th style="padding:7px 6px;color:#90EE90">R.In</th><th style="padding:7px 6px;color:#FFB3B3">R.Out</th><th style="padding:7px 6px;color:#FFAAAA">R.Rej⚠</th><th style="padding:7px 6px;font-weight:700">R.Close</th>
-          <th style="padding:7px 6px">S.Open</th><th style="padding:7px 6px;color:#90EE90">S.In</th><th style="padding:7px 6px;color:#FFB3B3">S.Out</th><th style="padding:7px 6px;color:#FFAAAA">S.Rej⚠</th><th style="padding:7px 6px;font-weight:700">S.Close</th>
-          <th style="padding:7px 6px">F.Open</th><th style="padding:7px 6px;color:#90EE90">F.In</th><th style="padding:7px 6px;color:#FFB3B3">F.Out</th><th style="padding:7px 6px;color:#FFAAAA">F.Rej⚠</th><th style="padding:7px 6px;font-weight:700">F.Close</th>
-        </tr></thead>
-        <tbody>
-          ${pRows.map((pr,pi)=>`<tr style="border-bottom:1px solid #E8E7E0;background:${pi%2?'#fafaf8':'#fff'}">
-            <td style="padding:6px 10px;font-weight:600;color:#534AB7;white-space:nowrap">${esc(pr.label)}</td>
-            <td style="padding:5px 6px;text-align:center;color:#888">${pr.openRaw||0}</td>
-            <td style="padding:5px 6px;text-align:center;color:#1D9E75;font-weight:600">${pr.rawIn>0?'+'+pr.rawIn:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#E24B4A;font-weight:600">${pr.rawOut>0?'−'+pr.rawOut:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#A32D2D;font-weight:700">${pr.rawRej>0?'⚠ '+pr.rawRej:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;font-weight:700;color:#F57F17">${pr.closeRaw} pcs</td>
-            <td style="padding:5px 6px;text-align:center;color:#888">${pr.openSemi||0}</td>
-            <td style="padding:5px 6px;text-align:center;color:#1D9E75;font-weight:600">${pr.semiIn>0?'+'+pr.semiIn:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#E24B4A;font-weight:600">${pr.semiOut>0?'−'+pr.semiOut:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#A32D2D;font-weight:700">${pr.semiRej>0?'⚠ '+pr.semiRej:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;font-weight:700;color:#0D47A1">${pr.closeSemi} pcs</td>
-            <td style="padding:5px 6px;text-align:center;color:#888">${pr.openFin||0}</td>
-            <td style="padding:5px 6px;text-align:center;color:#1D9E75;font-weight:600">${pr.finIn>0?'+'+pr.finIn:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#E24B4A;font-weight:600">${pr.finOut>0?'−'+pr.finOut:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;color:#A32D2D;font-weight:700">${pr.finRej>0?'⚠ '+pr.finRej:'—'}</td>
-            <td style="padding:5px 6px;text-align:center;font-weight:700;color:#1B5E20">${pr.closeFin} pcs</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>
-      </div>`:''}
-
-      <!-- Movement timeline -->
-      <div style="font-size:12px;font-weight:600;color:#534AB7;margin-bottom:6px">🕒 Full Movement Timeline (oldest → newest)</div>
-      <div style="font-size:10px;color:#888;margin-bottom:8px;background:#f7f6f2;padding:6px 10px;border-radius:6px">
-        ⚡ <em>Auto entries synced from Production Stages. ⚠ Rejection entries auto-detected from quantity drops between stages.</em>
-      </div>
-      <div class="mv-timeline">
-        ${timeline.length?timeline.map(({e,m,val,runRaw,runSemi,runFin,linkedOrder})=>{
-          const isRej=m.isRejection;
-          const rowBg=isRej?'background:#FFF5F5;border-left:3px solid #E24B4A;padding-left:6px;':'';
-          return`<div class="mv-item" style="${rowBg}">
-            <div class="mv-date">${fmtDate(e.date)}</div>
-            <div>
-              <span class="mv-badge ${m.badge}">${m.icon} ${m.label}</span>
-              ${isRej?'<span style="font-size:9px;background:#FCEBEB;color:#A32D2D;padding:1px 7px;border-radius:4px;margin-left:4px;font-weight:700">⚠ REJECTION</span>':''}
-              ${!isRej&&e.source&&e.source.startsWith('auto_')?'<span style="font-size:9px;background:#E3F2FD;color:#1565C0;padding:1px 6px;border-radius:4px;margin-left:4px;font-weight:600">⚡ Auto</span>':''}
-              ${e.source==='manual'?'<span style="font-size:9px;background:#E8F5E9;color:#2E7D32;padding:1px 6px;border-radius:4px;margin-left:4px;font-weight:600">✎ Manual</span>':''}
-              <div class="mv-detail">
-                <strong>${val.toLocaleString()} pcs</strong>
-                ${m.col==='raw'?` — Raw balance: <strong>${runRaw.toLocaleString()} pcs</strong>`:''}
-                ${m.col==='semi'?` — Semi balance: <strong>${runSemi.toLocaleString()} pcs</strong>`:''}
-                ${m.col==='fin'?` — Fin balance: <strong>${runFin.toLocaleString()} pcs</strong>`:''}
-                ${e.vendor?` · <span style="color:#888">Party: ${esc(e.vendor)}</span>`:''}
-                ${linkedOrder?` · <span style="color:#534AB7">Order: ${esc(linkedOrder.orderId)}</span>`:''}
-                ${e.note?`<div style="color:#aaa;font-size:10px;margin-top:2px">${esc(e.note)}</div>`:''}
-              </div>
-            </div>
-            <div>
-              <div class="mv-qty ${m.sign>0?'pos':'neg'}">${m.sign>0?'+':'−'}${val.toLocaleString()} pcs</div>
-              ${e.source&&e.source.startsWith('auto_')?
-                `<span style="font-size:9px;color:#aaa;display:block;text-align:right;margin-top:3px">auto-sync</span>`:
-                `<button class="icon-btn danger" style="font-size:10px;margin-top:4px" onclick="deleteInvEntry('${e.id}','${esc(designKey)}','${byField}')">✕</button>`}
-            </div>
-          </div>`;
-        }).join(''):`<div style="text-align:center;padding:2rem;color:#aaa">No movements recorded yet.</div>`}
-      </div>
-      <div class="modal-actions">
-        <button onclick="exportDesignInvCSV('${esc(designKey)}','${byField}')">📥 Export CSV</button>
-        <button class="primary" onclick="closeModal()">Close</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-// ── INVENTORY CATEGORY DETAIL MODAL (vendor-wise, all periods, stages-enriched) ──
-function openInvCategoryDetail(category,byField){
-  const mc=document.getElementById('modal-container');
-  const field=byField||'designName';
-
-  const groupId=category==='finished'?'finished':category;
-  const inType=category==='raw'?'raw_in':category==='semi'?'semi_in':'fin_in';
-  const outType=category==='raw'?'raw_out':category==='semi'?'semi_out':'fin_out';
-  const rejType=category==='raw'?'raw_rejection':category==='semi'?'semi_rejection':'fin_rejection';
-  const isKg=false; // all groups now in pcs
-  const catLabel=category==='raw'?'📦 RAW (Pipes)':category==='semi'?'🔧 Semi-Finished':'✅ Finished';
-  const catColor=category==='raw'?'#E65100':category==='semi'?'#1565C0':'#2E7D32';
-  const catBg=category==='raw'?'#FFF8E1':category==='semi'?'#E3F2FD':'#E8F5E9';
-  const catBorder=category==='raw'?'#FFD54F':category==='semi'?'#90CAF9':'#A5D6A7';
-  const unit='pcs';
-  const periodLabel=S.invPeriod==='weekly'?'Weekly':S.invPeriod==='yearly'?'Yearly':'Monthly';
-
-  // ── Enrich: build a stage-level row for every design in every order ──────────
-  // Each row: {date, vendor, stageName, stageStatus, orderQty, designName, designCode, orderId, orderClient, orderPriority, stageNote, isKg, groupId}
-  const stageRows=[];
-  S.orders.forEach(order=>{
-    (order.designs||[]).forEach(design=>{
-      (design.stages||[]).forEach(st=>{
-        const tmpl=getTmpl(st.stageId);
-        if(!tmpl)return;
-        const sg=tmpl.group||getStageGroup(st.stageId);
-        if(sg!==groupId)return;
-        const stageDate=st.completionDate||order.startDate||null;
-        stageRows.push({
-          date:stageDate,
-          vendor:st.vendor||'',
-          stageName:tmpl.name,
-          stageLoc:tmpl.loc||'',
-          stageStatus:st.status||'pending',
-          qty:st.qty!=null?st.qty:null,
-          stageNote:st.stageNote||st.note||'',
-          designName:design.name,
-          designCode:design.code,
-          orderId:order.orderId,
-          orderClient:order.client,
-          orderPriority:order.priority,
-          orderRawId:order.id,
-          isKg
-        });
-      });
-    });
-  });
-
-  // ── Collect all ledger entries for this category (including rejections) ────────
-  const catEntries=S.invLedger
-    .filter(e=>e.type===inType||e.type===outType||e.type===rejType)
-    .sort((a,b)=>a.date.localeCompare(b.date));
-
-  // Collect all periods
-  const allPeriodsSet=new Set();
-  catEntries.forEach(e=>allPeriodsSet.add(invPeriodKey(e.date)));
-  stageRows.forEach(r=>{if(r.date)allPeriodsSet.add(invPeriodKey(r.date));});
-  const sortedPeriods=[...allPeriodsSet].sort();
-
-  // ── Vendor summary ────────────────────────────────────────────────────────────
-  const vendorMap={};
-  catEntries.forEach(e=>{
-    const v=e.vendor||'(No vendor)';
-    if(!vendorMap[v])vendorMap[v]={in:0,out:0,rej:0,entries:[],stageEntries:[],designs:new Set()};
-    const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-    if(e.type===inType)vendorMap[v].in+=qty;
-    else if(e.type===outType)vendorMap[v].out+=qty;
-    else if(e.type===rejType)vendorMap[v].rej+=qty;
-    vendorMap[v].entries.push(e);
-    vendorMap[v].designs.add(e.designName||e.designCode||'—');
-  });
-  stageRows.forEach(r=>{
-    const v=r.vendor||'(No vendor)';
-    if(!vendorMap[v])vendorMap[v]={in:0,out:0,rej:0,entries:[],stageEntries:[],designs:new Set()};
-    vendorMap[v].stageEntries.push(r);
-    vendorMap[v].designs.add(r.designName||'—');
-  });
-  const vendorEntries=Object.entries(vendorMap).sort((a,b)=>(b[1].in+b[1].out+b[1].stageEntries.length)-(a[1].in+a[1].out+a[1].stageEntries.length));
-
-  // ── Overall totals ────────────────────────────────────────────────────────────
-  const grandIn=catEntries.filter(e=>e.type===inType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-  const grandOut=catEntries.filter(e=>e.type===outType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-  const grandRej=catEntries.filter(e=>e.type===rejType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-  const grandNet=grandIn-grandOut-grandRej;
-
-  const periodRows=sortedPeriods.map(pk=>{
-    const pLabel=invPeriodLabel(pk);
-    const periodLedger=catEntries.filter(e=>invPeriodKey(e.date)===pk).sort((a,b)=>a.date.localeCompare(b.date));
-    const periodStages=stageRows.filter(r=>r.date&&invPeriodKey(r.date)===pk).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-    const designKeys=invGetDesignKeys(field);
-    let openBal=0;
-    designKeys.forEach(k=>{
-      S.invLedger.filter(e=>e[field]===k&&(e.type===inType||e.type===outType||e.type===rejType)&&invPeriodKey(e.date)<pk).forEach(e=>{
-        const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-        const sign=INV_TYPE_META[e.type]?INV_TYPE_META[e.type].sign:-1;
-        openBal+=sign*qty;
-      });
-    });
-    openBal=Math.max(0,openBal);
-    let totalIn=0,totalOut=0,totalRej=0;
-    periodLedger.forEach(e=>{
-      const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-      if(e.type===inType)totalIn+=qty;
-      else if(e.type===outType)totalOut+=qty;
-      else if(e.type===rejType)totalRej+=qty;
-    });
-    const closeBal=Math.max(0,openBal+totalIn-totalOut-totalRej);
-    return{pk,label:pLabel,openBal,totalIn,totalOut,totalRej,closeBal,periodLedger,periodStages};
-  });
-
-  // ── Status badge helper ───────────────────────────────────────────────────────
-  const stageBadge=st=>{
-    const cfg={done:{bg:'#E1F5EE',col:'#085041',icon:'✔'},
-      'in progress':{bg:'#E6F1FB',col:'#0C447C',icon:'▶'},
-      pending:{bg:'#F1EFE8',col:'#5F5E5A',icon:'○'},
-      delayed:{bg:'#FCEBEB',col:'#791F1F',icon:'⚠'}};
-    const c=cfg[st]||cfg.pending;
-    return`<span style="font-size:9px;padding:2px 7px;border-radius:99px;background:${c.bg};color:${c.col};font-weight:600;white-space:nowrap">${c.icon} ${st}</span>`;
-  };
-  const prioTag=p=>{
-    const cfg={critical:{bg:'#FCEBEB',col:'#791F1F'},urgent:{bg:'#FAEEDA',col:'#633806'},normal:{bg:'#E6F1FB',col:'#0C447C'}};
-    const c=cfg[p]||cfg.normal;
-    return p?`<span style="font-size:9px;padding:1px 5px;border-radius:4px;background:${c.bg};color:${c.col};font-weight:600">${p}</span>`:'';
-  };
-
-  // ── Modal HTML ────────────────────────────────────────────────────────────────
-  mc.innerHTML=`<div class="modal-overlay" onclick="if(event.target===this)closeModal()">
-    <div class="modal" style="width:900px;max-height:92vh">
-      <div class="modal-header" style="background:${catBg};margin:-1.4rem -1.4rem 1rem;padding:14px 20px;border-radius:14px 14px 0 0;border-bottom:2px solid ${catBorder}">
-        <div class="modal-icon" style="background:#fff;color:${catColor};box-shadow:0 1px 4px rgba(0,0,0,.1)">${category==='raw'?'📦':category==='semi'?'🔧':'✅'}</div>
-        <div style="flex:1">
-          <h3 style="color:${catColor};margin:0">${catLabel} — Inventory Detail</h3>
-          <div style="font-size:11px;color:${catColor};opacity:.7;margin-top:2px">${periodLabel} view · All designs · All vendors · Stages data included</div>
-        </div>
-        <button onclick="closeModal()" style="background:none;border:none;font-size:16px;cursor:pointer;color:#999;padding:0 4px">✕</button>
-      </div>
-
-      <!-- KPI strip -->
-      <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-        <div style="flex:1;min-width:110px;background:${catBg};border:1.5px solid ${catBorder};border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:${catColor}">${grandIn.toLocaleString()}</div>
-          <div style="font-size:10px;color:${catColor};opacity:.7;margin-top:2px">Total In (pcs)</div>
-        </div>
-        <div style="flex:1;min-width:110px;background:#FCEBEB;border:1.5px solid #F09595;border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:#A32D2D">${grandOut.toLocaleString()}</div>
-          <div style="font-size:10px;color:#A32D2D;opacity:.8;margin-top:2px">Total Out (pcs)</div>
-        </div>
-        <div style="flex:1;min-width:110px;background:#FAEEDA;border:1.5px solid #FAC775;border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:#A32D2D">${grandRej.toLocaleString()}</div>
-          <div style="font-size:10px;color:#854F0B;opacity:.8;margin-top:2px">⚠ Rejected (pcs)</div>
-        </div>
-        <div style="flex:1;min-width:110px;background:${grandNet>=0?'#E1F5EE':'#FCEBEB'};border:1.5px solid ${grandNet>=0?'#9FE1CB':'#F09595'};border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:${grandNet>=0?'#0F6E56':'#A32D2D'}">${grandNet>=0?'+':''}${grandNet.toLocaleString()}</div>
-          <div style="font-size:10px;color:#555;margin-top:2px">Net Balance (pcs)</div>
-        </div>
-        <div style="flex:1;min-width:110px;background:#EEEDFE;border:1.5px solid #AFA9EC;border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:#534AB7">${catEntries.length}</div>
-          <div style="font-size:10px;color:#534AB7;opacity:.7;margin-top:2px">Ledger Entries</div>
-        </div>
-        <div style="flex:1;min-width:110px;background:#f7f6f2;border:1.5px solid #D3D1C7;border-radius:10px;padding:10px 14px;text-align:center">
-          <div style="font-size:18px;font-weight:700;color:#5F5E5A">${stageRows.length}</div>
-          <div style="font-size:10px;color:#888;margin-top:2px">Stage Events</div>
-        </div>
-      </div>
-
-      <!-- TAB navigation -->
-      <div class="tabs" id="inv-cat-tabs" style="margin-bottom:14px">
-        <div class="tab active" onclick="invCatSwitchTab('vendor')">👤 Vendor-wise</div>
-        <div class="tab" onclick="invCatSwitchTab('period')">📅 Period-wise</div>
-        <div class="tab" onclick="invCatSwitchTab('stages')">⚙️ Stages Detail</div>
-        <div class="tab" onclick="invCatSwitchTab('design')">🎨 Design-wise</div>
-      </div>
-
-      <!-- TAB: VENDOR-WISE -->
-      <div id="inv-cat-tab-vendor" class="tab-panel active">
-        <div style="font-size:11px;color:#888;margin-bottom:10px;background:#f7f6f2;border-radius:6px;padding:6px 10px">
-          👤 Vendor-wise summary for <strong>${catLabel}</strong> across the entire history — drawn from both manual ledger entries and auto-synced stage data.
-        </div>
-        ${vendorEntries.length?`<div style="overflow-x:auto;border-radius:12px;border:1.5px solid ${catBorder}">
-        <table style="width:100%;border-collapse:collapse;font-size:11px">
-          <thead>
-            <tr style="background:${catBg}">
-              <th style="padding:9px 14px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Vendor / Party</th>
-              <th style="padding:9px 10px;text-align:center;color:#1D9E75;font-weight:700;border-bottom:2px solid ${catBorder}">Total In (${unit})</th>
-              <th style="padding:9px 10px;text-align:center;color:#E24B4A;font-weight:700;border-bottom:2px solid ${catBorder}">Total Out (${unit})</th>
-              <th style="padding:9px 10px;text-align:center;color:#534AB7;font-weight:700;border-bottom:2px solid ${catBorder}">Net (${unit})</th>
-              <th style="padding:9px 10px;text-align:center;color:#888;font-weight:600;border-bottom:2px solid ${catBorder}">Ledger Moves</th>
-              <th style="padding:9px 10px;text-align:left;color:#888;font-weight:600;border-bottom:2px solid ${catBorder}">Designs</th>
-              <th style="padding:9px 10px;text-align:center;color:#888;font-weight:600;border-bottom:2px solid ${catBorder}">Stage Events</th>
-              <th style="padding:9px 10px;text-align:center;color:#888;font-weight:600;border-bottom:2px solid ${catBorder}">Last Activity</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${vendorEntries.map(([v,d],vi)=>{
-              const net=d.in-d.out;
-              const allDates=[...d.entries.map(e=>e.date),...d.stageEntries.map(r=>r.date).filter(Boolean)].sort();
-              const lastDate=allDates.slice(-1)[0]||'';
-              const designs=[...d.designs].slice(0,3).join(', ')+(d.designs.size>3?` +${d.designs.size-3} more`:'');
-              return`<tr style="border-bottom:1px solid #f0eefc;background:${vi%2?'#fafaf8':'#fff'};cursor:pointer" onclick="invCatVendorExpand('${esc(v)}','${category}','${field}')" title="Click to see full detail for ${esc(v)}">
-                <td style="padding:8px 14px;font-weight:700;color:#1a1916">${esc(v)} <span style="font-size:9px;color:#aaa;font-weight:400">↗ click for detail</span></td>
-                <td style="padding:8px 10px;text-align:center;color:#1D9E75;font-weight:700">${isKg?d.in.toFixed(2):d.in.toLocaleString()}</td>
-                <td style="padding:8px 10px;text-align:center;color:#E24B4A;font-weight:700">${isKg?d.out.toFixed(2):d.out.toLocaleString()}</td>
-                <td style="padding:8px 10px;text-align:center;font-weight:700;color:${net>=0?'#1D9E75':'#E24B4A'}">${net>=0?'+':''}${isKg?net.toFixed(2):net.toLocaleString()}</td>
-                <td style="padding:8px 10px;text-align:center;color:#888">${d.entries.length}</td>
-                <td style="padding:8px 10px;font-size:10px;color:#534AB7;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${[...d.designs].join(', ')}">${esc(designs)}</td>
-                <td style="padding:8px 10px;text-align:center;color:#888">${d.stageEntries.length}</td>
-                <td style="padding:8px 10px;text-align:center;color:#888;white-space:nowrap;font-size:10px">${lastDate?fmtDate(lastDate):'—'}</td>
-              </tr>`;
-            }).join('')}
-          </tbody>
-        </table></div>`:`<div style="text-align:center;padding:2rem;color:#aaa">No vendor data recorded yet for this category.</div>`}
-        <div id="inv-cat-vendor-detail"></div>
-      </div>
-
-      <!-- TAB: PERIOD-WISE -->
-      <div id="inv-cat-tab-period" class="tab-panel">
-        <div style="font-size:11px;color:#888;margin-bottom:10px;background:#f7f6f2;border-radius:6px;padding:6px 10px">
-          📅 ${periodLabel} breakdown — each period shows opening balance, movements (in/out) by vendor, and closing stock.
-        </div>
-        ${periodRows.length?periodRows.map(pr=>`
-          <div style="border:1.5px solid ${catBorder};border-radius:12px;margin-bottom:14px;overflow:hidden">
-            <div style="background:${catBg};padding:10px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;cursor:pointer" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'">
-              <span style="font-size:13px;font-weight:700;color:${catColor}">${esc(pr.label)}</span>
-              <div style="display:flex;gap:16px;font-size:11px;flex-wrap:wrap">
-                <span style="color:#555">Open: <strong>${pr.openBal} pcs</strong></span>
-                <span style="color:#1D9E75">In: <strong>+${pr.totalIn}</strong></span>
-                <span style="color:#E24B4A">Out: <strong>−${pr.totalOut}</strong></span>
-                ${pr.totalRej>0?`<span style="color:#A32D2D;font-weight:700">Rej: <strong>⚠ ${pr.totalRej}</strong></span>`:''}
-                <span style="color:${catColor};font-weight:700">Close: <strong>${pr.closeBal} pcs</strong></span>
-                <span style="color:#888;font-size:10px">${pr.periodLedger.length} ledger · ${pr.periodStages.length} stage events</span>
-              </div>
-            </div>
-            <div>
-              <!-- Ledger rows -->
-              ${pr.periodLedger.length?`<div style="overflow-x:auto">
-              <table style="width:100%;border-collapse:collapse;font-size:11px">
-                <thead><tr style="background:#f7f6ff">
-                  <th style="padding:6px 12px;text-align:left;color:#534AB7">Date</th>
-                  <th style="padding:6px 10px;text-align:left;color:#534AB7">Vendor / Party</th>
-                  <th style="padding:6px 10px;text-align:left;color:#534AB7">Design</th>
-                  <th style="padding:6px 10px;text-align:left;color:#534AB7">Order</th>
-                  <th style="padding:6px 10px;text-align:center;color:#1D9E75">In (${unit})</th>
-                  <th style="padding:6px 10px;text-align:center;color:#E24B4A">Out (${unit})</th>
-                  <th style="padding:6px 10px;text-align:left;color:#888">Source</th>
-                  <th style="padding:6px 10px;text-align:left;color:#888">Notes</th>
-                </tr></thead>
-                <tbody>
-                  ${pr.periodLedger.map((e,ei)=>{
-                    const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-                    const isIn=e.type===inType;
-                    const isRej=INV_TYPE_META[e.type]&&INV_TYPE_META[e.type].isRejection;
-                    const linkedOrder=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-                    const rowBg=isRej?'#FFF5F5':'';
-                    return`<tr style="border-bottom:1px solid #f0eefc;background:${ei%2&&!isRej?'#fafaf8':rowBg||'#fff'}">
-                      <td style="padding:6px 12px;color:#888;white-space:nowrap;font-size:10px">${fmtDate(e.date)}</td>
-                      <td style="padding:6px 10px;font-weight:600">${esc(e.vendor||'(No vendor)')}</td>
-                      <td style="padding:6px 10px;color:#534AB7;font-size:10px">${esc(e.designName||'—')}${e.designCode?` <span style="color:#aaa">[${esc(e.designCode)}]</span>`:''}</td>
-                      <td style="padding:6px 10px;font-size:10px;color:#888">${linkedOrder?esc(linkedOrder.orderId):'—'}</td>
-                      <td style="padding:6px 10px;text-align:center;color:#1D9E75;font-weight:700">${isIn?qty.toLocaleString():'—'}</td>
-                      <td style="padding:6px 10px;text-align:center;color:${isRej?'#A32D2D':'#E24B4A'};font-weight:700">${!isIn?`${isRej?'⚠ ':''}${qty.toLocaleString()}`:'—'}</td>
-                      <td style="padding:6px 10px"><span style="font-size:9px;padding:2px 6px;border-radius:4px;font-weight:600;${isRej?'background:#FCEBEB;color:#A32D2D':e.source&&e.source.startsWith('auto_')?'background:#E3F2FD;color:#1565C0':'background:#E8F5E9;color:#2E7D32'}">${isRej?'⚠ Rejected':e.source&&e.source.startsWith('auto_')?'⚡ Auto':'✎ Manual'}</span></td>
-                      <td style="padding:6px 10px;font-size:10px;color:#aaa;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(e.note||'')}">${esc(e.note||'—')}</td>
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table></div>`:''}
-              <!-- Stage rows for period -->
-              ${pr.periodStages.length?`
-              <div style="background:#f0efff;padding:6px 12px;font-size:10px;font-weight:600;color:#534AB7;border-top:1px dashed #AFA9EC">⚙️ Stage Events in this period</div>
-              <div style="overflow-x:auto">
-              <table style="width:100%;border-collapse:collapse;font-size:11px">
-                <thead><tr style="background:#EEEDFE">
-                  <th style="padding:5px 12px;text-align:left;color:#534AB7">Date</th>
-                  <th style="padding:5px 10px;text-align:left;color:#534AB7">Stage</th>
-                  <th style="padding:5px 10px;text-align:left;color:#534AB7">Vendor</th>
-                  <th style="padding:5px 10px;text-align:left;color:#534AB7">Design</th>
-                  <th style="padding:5px 10px;text-align:left;color:#534AB7">Order</th>
-                  <th style="padding:5px 10px;text-align:left;color:#534AB7">Client</th>
-                  <th style="padding:5px 10px;text-align:center;color:#534AB7">Qty</th>
-                  <th style="padding:5px 10px;text-align:center;color:#534AB7">Status</th>
-                </tr></thead>
-                <tbody>
-                  ${pr.periodStages.map((r,ri)=>buildStageEventRow(r,ri,catColor,unit)).join('')}
-                </tbody>
-              </table></div>`:''}
-              ${(!pr.periodLedger.length&&!pr.periodStages.length)?'<div style="text-align:center;padding:1rem;color:#aaa;font-size:11px">No data for this period</div>':''}
-            </div>
-          </div>`).join(''):'<div style="text-align:center;padding:2rem;color:#aaa">No data recorded yet for this category.</div>'}
-      </div>
-
-      <!-- TAB: STAGES DETAIL -->
-      <div id="inv-cat-tab-stages" class="tab-panel">
-        <div style="font-size:11px;color:#888;margin-bottom:10px;background:#f7f6f2;border-radius:6px;padding:6px 10px">
-          ⚙️ All <strong>${catLabel}</strong> stage events pulled directly from production orders — showing vendor, date, status and quantity at each stage.
-        </div>
-        ${stageRows.length?`<div style="overflow-x:auto;border-radius:12px;border:1.5px solid ${catBorder}">
-        <table style="width:100%;border-collapse:collapse;font-size:11px">
-          <thead>
-            <tr style="background:${catBg}">
-              <th style="padding:8px 12px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Date</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Stage</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Vendor / Party</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Design</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Order</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Client</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Priority</th>
-              <th style="padding:8px 10px;text-align:center;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Qty (${unit})</th>
-              <th style="padding:8px 10px;text-align:center;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Status</th>
-              <th style="padding:8px 10px;text-align:left;color:${catColor};font-weight:700;border-bottom:2px solid ${catBorder}">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${[...stageRows].sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map((r,ri)=>buildStageEventRow(r,ri,catColor,unit)).join('')}
-          </tbody>
-        </table></div>`:`<div style="text-align:center;padding:2rem;color:#aaa">No stage data found for ${catLabel}.</div>`}
-      </div>
-
-      <!-- TAB: DESIGN-WISE -->
-      <div id="inv-cat-tab-design" class="tab-panel">
-        <div style="font-size:11px;color:#888;margin-bottom:10px;background:#f7f6f2;border-radius:6px;padding:6px 10px">
-          🎨 Per-design breakdown showing all stages and ledger entries for <strong>${catLabel}</strong> — across all periods.
-        </div>
-        ${(()=>{
-          const allDesignKeys=new Set([...catEntries.map(e=>e.designName),...stageRows.map(r=>r.designName)].filter(Boolean));
-          if(!allDesignKeys.size)return`<div style="text-align:center;padding:2rem;color:#aaa">No design data yet.</div>`;
-          return[...allDesignKeys].sort().map(dk=>{
-            const dLedger=catEntries.filter(e=>e.designName===dk);
-            const dStages=stageRows.filter(r=>r.designName===dk);
-            const dIn=dLedger.filter(e=>e.type===inType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-            const dOut=dLedger.filter(e=>e.type===outType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-            const dRej=dLedger.filter(e=>e.type===rejType).reduce((a,e)=>a+(parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0),0);
-            const dCode=dStages[0]?.designCode||dLedger[0]?.designCode||'';
-            const vendors=[...new Set([...dLedger.map(e=>e.vendor),...dStages.map(r=>r.vendor)].filter(Boolean))];
-            return`<div style="border:1.5px solid ${catBorder};border-radius:12px;margin-bottom:12px;overflow:hidden">
-              <div style="background:${catBg};padding:9px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;cursor:pointer" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'">
-                <div>
-                  <span style="font-size:12px;font-weight:700;color:${catColor}">${esc(dk)}</span>
-                  ${dCode?`<span style="font-size:10px;color:#aaa;margin-left:6px">[${esc(dCode)}]</span>`:''}
-                  ${vendors.length?`<div style="font-size:10px;color:#888;margin-top:2px">Vendors: ${vendors.map(v=>esc(v)).join(', ')}</div>`:''}
-                </div>
-                <div style="display:flex;gap:12px;font-size:11px;flex-wrap:wrap">
-                  <span style="color:#1D9E75">In: <strong>${dIn.toLocaleString()} pcs</strong></span>
-                  <span style="color:#E24B4A">Out: <strong>${dOut.toLocaleString()} pcs</strong></span>
-                  ${dRej>0?`<span style="color:#A32D2D;font-weight:700">Rej: <strong>⚠ ${dRej.toLocaleString()} pcs</strong></span>`:''}
-                  <span style="color:#888">${dLedger.length} ledger · ${dStages.length} stage(s)</span>
-                </div>
-              </div>
-              <div>
-                ${dStages.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">
-                  <thead><tr style="background:#EEEDFE">
-                    <th style="padding:5px 12px;text-align:left;color:#534AB7">Date</th>
-                    <th style="padding:5px 10px;text-align:left;color:#534AB7">Stage</th>
-                    <th style="padding:5px 10px;text-align:left;color:#534AB7">Vendor</th>
-                    <th style="padding:5px 10px;text-align:left;color:#534AB7">Order</th>
-                    <th style="padding:5px 10px;text-align:center;color:#534AB7">Qty</th>
-                    <th style="padding:5px 10px;text-align:center;color:#534AB7">Status</th>
-                  </tr></thead>
-                  <tbody>
-                    ${dStages.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map((r,ri)=>buildStageDetailRow(r,ri,catColor,unit)).join('')}
-                  </tbody>
-                </table></div>`:''}
-                ${(!dLedger.length&&!dStages.length)?'<div style="text-align:center;padding:1rem;color:#aaa;font-size:11px">No data for this design</div>':''}
-              </div>
-            </div>`;
-          }).join('');
-        })()}
-      </div>
-
-      <div class="modal-actions" style="position:sticky;bottom:0;background:#fff;border-top:1px solid #E8E7E0;padding:10px 0 0;margin-top:8px">
-        <button onclick="exportInvCategoryCSV('${category}','${field}')">📥 Export CSV</button>
-        <button class="primary" onclick="closeModal()">Close</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-// ── Tab switcher for inv category modal ───────────────────────────────────────
-function invCatSwitchTab(name){
-  document.querySelectorAll('#inv-cat-tabs .tab').forEach(t=>t.classList.remove('active'));
-  document.querySelectorAll('[id^="inv-cat-tab-"]').forEach(p=>p.classList.remove('active'));
-  const tabEl=document.querySelector(`#inv-cat-tabs .tab:nth-child(${['vendor','period','stages','design'].indexOf(name)+1})`);
-  if(tabEl)tabEl.classList.add('active');
-  const panelEl=document.getElementById(`inv-cat-tab-${name}`);
-  if(panelEl)panelEl.classList.add('active');
-}
-
-// ── Vendor drilldown inside category modal ────────────────────────────────────
-function invCatVendorExpand(vendor,category,field){
-  const inType=category==='raw'?'raw_in':category==='semi'?'semi_in':'fin_in';
-  const outType=category==='raw'?'raw_out':category==='semi'?'semi_out':'fin_out';
-  const rejType=category==='raw'?'raw_rejection':category==='semi'?'semi_rejection':'fin_rejection';
-  const groupId=category==='finished'?'finished':category;
-  const catColor=category==='raw'?'#E65100':category==='semi'?'#1565C0':'#2E7D32';
-  const catBg=category==='raw'?'#FFF8E1':category==='semi'?'#E3F2FD':'#E8F5E9';
-
-  const vendorLedger=S.invLedger.filter(e=>(e.type===inType||e.type===outType||e.type===rejType)&&(e.vendor||'(No vendor)')===vendor).sort((a,b)=>a.date.localeCompare(b.date));
-  const vendorStages=[];
-  S.orders.forEach(order=>{
-    (order.designs||[]).forEach(design=>{
-      (design.stages||[]).forEach(st=>{
-        const tmpl=getTmpl(st.stageId);if(!tmpl)return;
-        const sg=tmpl.group||getStageGroup(st.stageId);if(sg!==groupId)return;
-        if((st.vendor||'(No vendor)')!==vendor)return;
-        vendorStages.push({date:st.completionDate||order.startDate,vendor:st.vendor,stageName:tmpl.name,stageLoc:tmpl.loc,stageStatus:st.status,qty:st.qty,stageNote:st.stageNote||st.note,designName:design.name,designCode:design.code,orderId:order.orderId,orderClient:order.client,orderPriority:order.priority});
-      });
-    });
-  });
-
-  const stageBadge=st=>{const cfg={done:{bg:'#E1F5EE',col:'#085041',icon:'✔'},'in progress':{bg:'#E6F1FB',col:'#0C447C',icon:'▶'},pending:{bg:'#F1EFE8',col:'#5F5E5A',icon:'○'},delayed:{bg:'#FCEBEB',col:'#791F1F',icon:'⚠'}};const c=cfg[st]||cfg.pending;return`<span style="font-size:9px;padding:2px 6px;border-radius:99px;background:${c.bg};color:${c.col};font-weight:600">${c.icon} ${st}</span>`;};
-
-  const el=document.getElementById('inv-cat-vendor-detail');
-  if(!el)return;
-  el.innerHTML=`<div style="margin-top:14px;border:2px solid ${catColor}40;border-radius:12px;overflow:hidden">
-    <div style="background:${catBg};padding:10px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid ${catColor}30">
-      <span style="font-size:13px;font-weight:700;color:${catColor}">👤 ${esc(vendor)} — Full Detail</span>
-      <button onclick="document.getElementById('inv-cat-vendor-detail').innerHTML=''" style="margin-left:auto;background:none;border:none;cursor:pointer;color:#aaa;font-size:13px">✕</button>
-    </div>
-    ${vendorLedger.length?`
-    <div style="padding:10px 14px 4px;font-size:11px;font-weight:600;color:#534AB7">📋 Ledger Entries (${vendorLedger.length})</div>
-    <div style="overflow-x:auto;padding:0 14px 10px">
-    <table style="width:100%;border-collapse:collapse;font-size:11px">
-      <thead><tr style="background:#f7f6ff">
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Date</th>
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Design</th>
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Order</th>
-        <th style="padding:5px 10px;text-align:center;color:#1D9E75">In (pcs)</th>
-        <th style="padding:5px 10px;text-align:center;color:#E24B4A">Out (pcs)</th>
-        <th style="padding:5px 10px;text-align:left;color:#888">Source</th>
-      </tr></thead>
-      <tbody>
-        ${vendorLedger.map((e,i)=>{
-          const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-          const isIn=e.type===inType;
-          const isRej=INV_TYPE_META[e.type]&&INV_TYPE_META[e.type].isRejection;
-          const lo=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-          return`<tr style="border-bottom:1px solid #f0eefc;background:${i%2?'#fafaf8':'#fff'}${isRej?';border-left:3px solid #E24B4A':''}">
-            <td style="padding:5px 10px;color:#888;white-space:nowrap;font-size:10px">${fmtDate(e.date)}</td>
-            <td style="padding:5px 10px;color:#534AB7;font-size:10px">${esc(e.designName||'—')}</td>
-            <td style="padding:5px 10px;font-size:10px;color:#888">${lo?esc(lo.orderId):'—'}</td>
-            <td style="padding:5px 10px;text-align:center;color:#1D9E75;font-weight:700">${isIn?qty.toLocaleString():'—'}</td>
-            <td style="padding:5px 10px;text-align:center;color:${isRej?'#A32D2D':'#E24B4A'};font-weight:700">${!isIn?`${isRej?'⚠ ':''}${qty.toLocaleString()}`:'—'}</td>
-            <td style="padding:5px 10px"><span style="font-size:9px;padding:1px 5px;border-radius:4px;font-weight:600;${isRej?'background:#FCEBEB;color:#A32D2D':e.source&&e.source.startsWith('auto_')?'background:#E3F2FD;color:#1565C0':'background:#E8F5E9;color:#2E7D32'}">${isRej?'⚠ Rej':e.source&&e.source.startsWith('auto_')?'⚡ Auto':'✎ Manual'}</span></td>
-          </tr>`;
-        }).join('')}
-      </tbody>
-    </table></div>`:''}
-    ${vendorStages.length?`
-    <div style="padding:10px 14px 4px;font-size:11px;font-weight:600;color:#534AB7;border-top:1px dashed #AFA9EC">⚙️ Stage Events (${vendorStages.length})</div>
-    <div style="overflow-x:auto;padding:0 14px 14px">
-    <table style="width:100%;border-collapse:collapse;font-size:11px">
-      <thead><tr style="background:#EEEDFE">
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Date</th>
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Stage</th>
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Design</th>
-        <th style="padding:5px 10px;text-align:left;color:#534AB7">Order / Client</th>
-        <th style="padding:5px 10px;text-align:center;color:#534AB7">Qty</th>
-        <th style="padding:5px 10px;text-align:center;color:#534AB7">Status</th>
-      </tr></thead>
-      <tbody>
-        ${vendorStages.sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map((r,i)=>buildAllStagesRow(r,i,catColor,'pcs')).join('')}
-      </tbody>
-    </table></div>`:''}
-  </div>`;
-  el.scrollIntoView({behavior:'smooth',block:'nearest'});
-}
-
-// ── Export CSV for a category ─────────────────────────────────────────────────
-function exportInvCategoryCSV(category,field){
-  const inType=category==='raw'?'raw_in':category==='semi'?'semi_in':'fin_in';
-  const outType=category==='raw'?'raw_out':category==='semi'?'semi_out':'fin_out';
-  const rejType=category==='raw'?'raw_rejection':category==='semi'?'semi_rejection':'fin_rejection';
-  const groupId=category==='finished'?'finished':category;
-  const catLabel=category==='raw'?'RAW':category==='semi'?'SEMI-FINISHED':'FINISHED';
-
-  const catEntries=S.invLedger.filter(e=>e.type===inType||e.type===outType||e.type===rejType).sort((a,b)=>a.date.localeCompare(b.date));
-  const rows=[['=== '+catLabel+' INVENTORY DETAIL ==='],['Generated',new Date().toLocaleString()],[]];
-
-  rows.push(['=== LEDGER MOVEMENTS ===']);
-  rows.push(['Date','Design Name','Design Code','Type','Qty (pcs)','Vendor/Party','Linked Order','Source','Notes']);
-  catEntries.forEach(e=>{
-    const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-    const lo=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-    rows.push([fmtDate(e.date),e.designName||'',e.designCode||'',INV_TYPE_META[e.type]?INV_TYPE_META[e.type].label:e.type,qty,e.vendor||'',lo?lo.orderId:'',e.source&&e.source.startsWith('auto_')?'Auto':'Manual',e.note||'']);
-  });
-
-  rows.push([]);
-  rows.push(['=== STAGE EVENTS ===']);
-  rows.push(['Date','Stage Name','Stage Location','Vendor/Party','Design Name','Design Code','Order ID','Client','Priority','Qty (pcs)','Status','Notes']);
-  S.orders.forEach(order=>{
-    (order.designs||[]).forEach(design=>{
-      (design.stages||[]).forEach(st=>{
-        const tmpl=getTmpl(st.stageId);if(!tmpl)return;
-        const sg=tmpl.group||getStageGroup(st.stageId);if(sg!==groupId)return;
-        rows.push([st.completionDate?fmtDate(st.completionDate):fmtDate(order.startDate),tmpl.name,tmpl.loc||'',st.vendor||'',design.name,design.code,order.orderId,order.client,order.priority,st.qty!=null?st.qty:'',st.status||'pending',st.stageNote||st.note||'']);
-      });
-    });
-  });
-
-  downloadCSV(csvEncode(rows),`inv_${category}_detail_${new Date().toISOString().split('T')[0]}.csv`);
-}
-
-function deleteInvEntry(id,designKey,byField){
-  if(!confirm('Delete this inventory entry?'))return;
-  S.invLedger=S.invLedger.filter(e=>e.id!==id);
-  audit('Inventory delete',`Entry ${id} deleted`);
-  save();
-  openInvDetail(designKey,byField);
-}
-
-// ── INVENTORY CSV EXPORTS ──────────────────────────────────────────────────────
-function exportInvCSV(){
-  const rows=[['=== INVENTORY EXPORT ==='],['Generated',new Date().toLocaleString()],[]];
-  rows.push(['=== ALL MOVEMENTS ===']);
-  rows.push(['Date','Design Name','Design Code','Type','Category','Qty (pcs)','Vendor/Party','Linked Order','Notes']);
-  const sorted=[...S.invLedger].sort((a,b)=>a.date.localeCompare(b.date));
-  sorted.forEach(e=>{
-    const m=INV_TYPE_META[e.type];
-    const lo=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-    const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-    rows.push([fmtDate(e.date),e.designName,e.designCode,m?m.label:e.type,m?m.colLabel:'',qty,e.vendor||'',lo?lo.orderId:'',e.note||'']);
-  });
-  rows.push([]);
-  rows.push(['=== CURRENT BALANCES BY DESIGN ===']);
-  rows.push(['Design Name','Design Code','Raw Stock (pcs)','Semi-Finished (pcs)','Finished (pcs)']);
-  const todayStr=invIsoDate(new Date());
-  const keys=invGetDesignKeys('designName');
-  keys.forEach(k=>{
-    const b=invBalance(k,'designName',todayStr);
-    const match=S.orders.flatMap(o=>o.designs).find(d=>d.name===k);
-    rows.push([k,match?match.code:'',b.raw,b.semi,b.fin]);
-  });
-  downloadCSV(csvEncode(rows),`inventory_full_${new Date().toISOString().split('T')[0]}.csv`);
-}
-
-function exportDesignInvCSV(designKey,byField){
-  const field=byField||'designName';
-  const entries=S.invLedger.filter(e=>e[field]===designKey).sort((a,b)=>a.date.localeCompare(b.date));
-  const pRows=invBuildPeriodRows(designKey,field);
-  const rows=[['=== DESIGN INVENTORY LEDGER ==='],['Design',designKey],['Generated',new Date().toLocaleString()],[]];
-  rows.push(['=== PERIOD SUMMARY ===']);
-  rows.push(['Period','Raw Open (pcs)','Raw In','Raw Out','Raw Rej','Raw Close','Semi Open','Semi In','Semi Out','Semi Rej','Semi Close','Fin Open','Fin In','Fin Out','Fin Rej','Fin Close']);
-  pRows.forEach(pr=>rows.push([pr.label,pr.openRaw,pr.rawIn,pr.rawOut,pr.rawRej,pr.closeRaw,pr.openSemi,pr.semiIn,pr.semiOut,pr.semiRej,pr.closeSemi,pr.openFin,pr.finIn,pr.finOut,pr.finRej,pr.closeFin]));
-  rows.push([]);
-  rows.push(['=== MOVEMENT DETAILS ===']);
-  rows.push(['Date','Type','Qty (pcs)','Vendor/Party','Linked Order','Notes']);
-  entries.forEach(e=>{
-    const m=INV_TYPE_META[e.type];
-    const lo=e.orderId?S.orders.find(o=>o.id===e.orderId):null;
-    const qty=parseInt(e.qty!=null?e.qty:(e.qtySets||e.qtyKg||0))||0;
-    rows.push([fmtDate(e.date),m?m.label:e.type,qty,e.vendor||'',lo?lo.orderId:'',e.note||'']);
-  });
-  downloadCSV(csvEncode(rows),`inv_${designKey.replace(/[^a-z0-9]/gi,'_')}_${new Date().toISOString().split('T')[0]}.csv`);
-}
-
-// ── END INVENTORY MODULE ───────────────────────────────────────────────────────
 
 // ── Capture-phase Ctrl+S interceptor ─────────────────────────────────────────
 // Must run in capture phase (3rd arg = true) so we block the browser's native
@@ -16291,9 +14332,6 @@ function closeModal(){
   });
   if(fixed>0) console.log('[backfill] assigned types to',fixed,'vendor orders');
 })();
-// Re-sync auto inventory entries for all orders on load
-// noSave: one save() follows below — saving once per design made startup very slow
-S.orders.forEach((o,oi)=>o.designs.forEach((_,di)=>autoSyncInventoryFromStages(oi,di,true)));
 // Normalize order IDs to ORD-001, ORD-002, ... based on start-date sequence
 renumberOrders();
 // Seed undo history with initial loaded state
@@ -21730,5 +19768,358 @@ function start(){
 const boot=setInterval(()=>{if(typeof _currentUser!=='undefined'&&_currentUser&&S&&S.vendorOrders){clearInterval(boot);if(!started)start();}},1500);
 })();
 
+</script>
+<script>
+/* ══ STOCK (Inventory → Stock) ══════════════════════════════════════════════
+   Reads customer and vendor orders, never changes them. Its own entries
+   (opening count, corrections, actual quantity, unit answers) are kept in
+   their own cloud folder /stockLedger, one record each, so they cannot
+   overwrite or be overwritten by order data.
+   Stock = opening + received − sent (only after the opening date) ± corrections. */
+(function(){
+const BASE=()=>FB_LOCK.replace('editLock.json','');
+const CUT0='2026-12-13';                       // date of the first physical count
+const SZ0=['2/4','2/6','2/8','2/10'];
+let LED=null,LIB=null,ERR='',RAW='',CUR='',Q='',ONLY=true,LIMIT=60,VIEW='list',BOX=null,TIMER=null,M=null;
+
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f=n=>Math.round(n).toLocaleString('en-IN');
+const arr=v=>Array.isArray(v)?v.filter(Boolean):Object.values(v||{});
+const norm=c=>String(c||'').trim().toUpperCase().replace(/^D-(?=\d)/,'');
+const dayEnd=d=>Date.parse(d+'T23:59:59+05:30');
+const day=t=>new Date(t).toLocaleDateString('en-GB',{day:'2-digit',month:'short',timeZone:'Asia/Kolkata'});
+const szSort=(a,b)=>(parseInt(a.split('/')[1])||99)-(parseInt(b.split('/')[1])||99);
+const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+const add=(o,s,n)=>{o[s]=(o[s]||0)+n;};
+const who=()=>(_currentUser&&_currentUser.username)||'?';
+const canEdit=()=>!_readOnly;
+
+/* ── data ── */
+async function load(){
+  try{
+    const r=await fetch(BASE()+'stockLedger.json');if(!r.ok)throw new Error('HTTP '+r.status);
+    const t=await r.text();const changed=t!==RAW;RAW=t;LED=arr(JSON.parse(t||'null')).map(x=>x.j?JSON.parse(x.j):x).sort((a,b)=>a.at-b.at);ERR='';
+    if(!LIB){try{const l=await (await fetch(BASE()+'imageLibrary.json')).json();LIB={};arr(l).forEach(x=>{const k=norm(x.designCode);if(k&&x.r2url&&!LIB[k])LIB[k]=x.r2url;});}catch(_){LIB={};}}
+    return changed;
+  }catch(err){ERR='Stock ka data load nahi hua. Internet check karein.';return true;}
+}
+async function put(entry){
+  if(!canEdit()){showToast('🔒 Read-only: entry save nahi hogi','red',3000);return false;}
+  const id=(entry.id||('s'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)));
+  const body={...entry,id,by:who(),at:Date.now()};
+  try{const r=await fetch(BASE()+'stockLedger/'+id+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,at:body.at,by:body.by,j:JSON.stringify(body)})});
+    if(!r.ok)throw new Error();}catch(_){showToast('❌ Save nahi hua, dobara try karein','red',4000);return false;}
+  await load();draw();showToast('✅ Stock entry save ho gayi','green',2000);return true;
+}
+
+/* ── unit → pieces ── */
+function unitPieces(u){
+  const t=String(u||'').trim().toLowerCase();
+  if(!t||t==='pc'||t==='pcs')return 1;
+  if(t==='pair'||t==='pairs')return 2;
+  if(t==='jotta')return 4;
+  if(t==='6 pc set')return 6;
+  if(t==='8pc set'||t==='8 pc set')return 8;
+  const v=(S.vocabulary&&S.vocabulary.unitPieces)||{};
+  const k=Object.keys(v).find(x=>x.toLowerCase()===t);
+  return k&&+v[k]>0?+v[k]:0;
+}
+const nonEmpty=o=>o&&Object.values(o).some(v=>+v>0);
+/* one line per order row, flat or variety, the same way the order screens read them */
+function orderRows(o,kind){
+  const out=[];
+  arr(o.designs).forEach((g,gi)=>{
+    const vs=arr(g.varieties);
+    const single=vs.length===1&&(!(vs[0].name||'').trim()||vs[0].name.trim().toLowerCase()==='default');
+    const flat=!vs.length||single||(kind==='co'&&(o.bangleType==='cnc'||g.bangleType==='cnc'));
+    (flat?[g]:vs).forEach((r,ri)=>{
+      const v0=vs[0]||{};
+      const sizes=flat?(nonEmpty(g.sizes)?g.sizes:(v0.sizes||{})):(r.sizes||{});
+      const unit=flat?(g.unit||v0.unit||''):(r.unit||g.unit||'');
+      const flag=kind==='co'?!!(r.dispatchedToClient||g.dispatchedToClient):!!(r.received||g.received);
+      const at=kind==='co'?(r.dispatchedAt||g.dispatchedAt||0):(r.receivedAt||g.receivedAt||0);
+      const images=[...arr(r.images),...arr(g.images),...arr(v0.images)];
+      out.push({ref:r,parent:g,key:kind+'|'+o.id+'|'+(g.id||gi)+'|'+(flat?'':(r.id||ri)),kind,o,code:norm(g.code),label:String(g.code||'').trim(),variety:flat?'':(r.name||''),sizes,unit,flag,at,images});
+    });
+  });
+  return out;
+}
+
+/* ── plating: finished goods count only for a customer who wants that same plating; raw suits anyone ── */
+const PLATINGS=['Gold 2 Tone','Rose 2 Tone','Gold','Rose','3 Tone','Silver'];
+function platingFromText(t){
+  t=String(t||'').toUpperCase();if(!t)return '';
+  if(/SILVER/.test(t))return 'Silver';
+  if(/3\s*TONE/.test(t))return '3 Tone';
+  const rose=(/ROSE/.test(t)&&!/NO\s+ROSE/.test(t))||/\d\s*MM\s+R[:\s]/.test(t);
+  if(/2\s*TONE/.test(t))return rose?'Rose 2 Tone':'Gold 2 Tone';
+  if(rose)return 'Rose';
+  return /GOLD|\bG:/.test(t)?'Gold':'';
+}
+
+/* ── the whole picture, recalculated from orders + entries ── */
+function build(){
+  const D={},ask=[];
+  const unitAns={},actual={},platAns={};
+  LED.forEach(x=>{if(x.t==='unit')unitAns[x.row]=x;if(x.t==='actual')actual[x.row]=x;if(x.t==='plating')platAns[x.row]=x.plating;});
+  const get=(code,label)=>D[code]||(D[code]={code,label,img:'',open:null,oRaw:{},oFin:{},aRaw:{},aFin:{},finBy:{},outBy:{},coBy:{},in:{},out:{},co:{},vo:{},moves:[],pend:[],sizes:new Set()});
+  LED.forEach(x=>{
+    if(x.t!=='opening'&&x.t!=='adj')return;
+    const d=get(x.code,x.label||x.code);
+    const tgt=x.t==='opening'?(x.stage==='fin'?d.oFin:d.oRaw):(x.stage==='fin'?d.aFin:d.aRaw);
+    const pl=x.stage==='fin'?(x.plating||'?'):'';
+    Object.entries(x.q||{}).forEach(([s,n])=>{add(tgt,s,+n||0);if(pl)add(d.finBy[pl]||(d.finBy[pl]={}),s,+n||0);d.sizes.add(s);});
+    if(x.t==='opening'&&(!d.open||x.date<d.open))d.open=x.date;
+    d.moves.push({at:x.t==='opening'?dayEnd(x.date):x.at,text:x.t==='opening'?'Opening ('+(pl?'finished '+pl:'raw')+')':(x.note||'Correction')+' ('+(pl?'finished '+pl:'raw')+')',q:x.q,by:x.by,sign:1});
+  });
+  const rows=[];
+  arr(S.orders).forEach(o=>rows.push(...orderRows(o,'co')));
+  arr(S.vendorOrders).filter(o=>(o.type||'karigar')!=='pipe'&&(o.type||'karigar')!=='plating').forEach(o=>rows.push(...orderRows(o,'vo')));
+  rows.forEach(r=>{
+    if(!r.code||!nonEmpty(r.sizes))return;
+    const d=get(r.code,r.label);
+    if(!d.img){const u=r.images.map(i=>i&&i.data).find(x=>/^(https|data:image)/.test(x||''));if(u)d.img=u;}
+    const per=unitPieces(r.unit)||(unitAns[r.key]&&unitAns[r.key].per)||0;
+    const closed=r.o.archived||(r.kind==='vo'&&r.o.status==='delivered')||(r.kind==='co'&&!!r.ref.notSent);   // Not sending = nothing left to send
+    const cut=dayEnd(d.open||CUT0),act=actual[r.key];
+    const ticked=r.flag||(r.kind==='vo'&&r.o.status==='delivered');
+    if(!per){ if(!closed&&!ticked || r.at>cut) ask.push(r); return; }
+    const ordered={};Object.entries(r.sizes).forEach(([s,n])=>{if(+n>0)ordered[s]=+n*per;});
+    const party=r.kind==='co'?(r.o.client||''):(r.o.vendor||'');
+    const plating=r.kind==='co'?(platAns[r.key]||platingFromText(r.ref.note||r.parent.note)||platingFromText(r.parent.name)):'';
+    const info={plating,group:r.parent.name||'',key:r.key,kind:r.kind,code:r.code,party,no:r.o.orderId||'',variety:r.variety,ordered};
+    /* what actually moved after the count */
+    let moved=null,when=0;
+    if(act){moved=act.q;when=act.moveAt||act.at;}
+    else if(r.flag&&r.at>cut){moved=ordered;when=r.at;}
+    if(moved&&when>cut){
+      Object.entries(moved).forEach(([s,n])=>{add(r.kind==='co'?d.out:d.in,s,+n||0);if(r.kind==='co')add(d.outBy[plating]||(d.outBy[plating]={}),s,+n||0);d.sizes.add(s);});
+      d.moves.push({...info,at:when,q:moved,sign:r.kind==='co'?-1:1,text:r.kind==='co'?'Maal bheja: '+party+' ko':'Maal aaya: '+party+' ('+info.no+') se',sub:r.kind==='co'?info.no:''});
+    }
+    /* what is still pending */
+    if(!ticked&&!closed){
+      const left={};Object.entries(ordered).forEach(([s,n])=>{const l=Math.max(0,n-(act?(+act.q[s]||0):0));if(l){left[s]=l;add(r.kind==='co'?d.co:d.vo,s,l);if(r.kind==='co')add(d.coBy[plating]||(d.coBy[plating]={}),s,l);d.sizes.add(s);}});
+      if(nonEmpty(left))d.pend.push({...info,left,ref:r.ref,parent:r.parent,date:Date.parse(r.o.startDate||r.o.createdAt||0)||0});
+    }
+  });
+  Object.values(D).forEach(d=>{
+    if(!d.img&&LIB)d.img=LIB[d.code]||'';
+    d.szs=[...new Set([...SZ0,...d.sizes])].sort(szSort);
+    d.raw={};d.fin={};d.finP={};d.stock={};d.need={};d.extra={};
+    const made=Object.keys(d.finBy),sentAs=Object.keys(d.outBy);
+    made.forEach(p=>d.finP[p]={});
+    d.szs.forEach(s=>{
+      let raw=(d.oRaw[s]||0)+(d.aRaw[s]||0)+(d.in[s]||0);
+      const fin={};made.forEach(p=>fin[p]=d.finBy[p][s]||0);
+      const take=(p,n)=>{const t=Math.min(n,Math.max(0,fin[p]||0));if(t)fin[p]-=t;return n-t;};
+      sentAs.forEach(p=>{let n=d.outBy[p][s]||0;                 // same plating first, then raw
+        if(p)n=take(p,n);else{const t=Math.min(n,Math.max(0,raw));raw-=t;n-=t;made.forEach(m=>n=take(m,n));}
+        raw-=n;});
+      if(!d.open){raw=Math.max(0,raw);made.forEach(p=>fin[p]=Math.max(0,fin[p]));}   // never counted: no minus figure from a missing opening
+      made.forEach(p=>d.finP[p][s]=fin[p]);
+      d.raw[s]=raw;d.fin[s]=made.reduce((n,p)=>n+fin[p],0);d.stock[s]=raw+d.fin[s];
+      let short=0,spare=0;                                        // what raw + incoming has to cover
+      new Set([...made,...Object.keys(d.coBy)]).forEach(p=>{const want=(d.coBy[p]||{})[s]||0,have=p?Math.max(0,fin[p]||0):0;short+=Math.max(0,want-have);spare+=Math.max(0,have-want);});
+      const loose=Math.max(0,raw+(d.fin[s]<0?d.fin[s]:0))+(d.vo[s]||0);
+      d.need[s]=Math.max(0,short-loose);d.extra[s]=spare+Math.max(0,loose-short);
+    });
+    d.tNeed=sum(d.need);d.tStock=sum(d.stock);d.tCo=sum(d.co);d.tVo=sum(d.vo);
+    d.moves.sort((a,b)=>a.at-b.at);
+  });
+  return {D,ask};
+}
+
+/* ── who it comes from, who it goes to ──
+   For each size: a customer first gets the pieces the karigar order was linked to them for,
+   then stock, then other incoming pieces. When there is not enough, the older order is served first. */
+function allocate(d){
+  const age=(a,b)=>a.date-b.date||String(a.no).localeCompare(String(b.no),undefined,{numeric:true});
+  const cust=d.pend.filter(p=>p.kind==='co').sort(age).map(p=>({...p,rem:{...p.left},got:{},short:{}}));
+  const ven=d.pend.filter(p=>p.kind==='vo').sort(age).map(p=>({...p,rem:{...p.left},forWho:_findCOHoldersForVORow(p.parent,p.ref)}));
+  const stock={};d.szs.forEach(x=>stock[x]=Math.max(0,d.raw[x]||0));
+  const fin={};Object.entries(d.finP).forEach(([p,q])=>{fin[p]={};d.szs.forEach(x=>fin[p][x]=Math.max(0,q[x]||0));});
+  const give=(c,label,pool,x)=>{const n=Math.min(c.rem[x]||0,pool[x]||0);if(n>0){c.rem[x]-=n;pool[x]-=n;add(c.got[label]||(c.got[label]={}),x,n);}};
+  const from=v=>v.party+' ('+v.no+') se';
+  cust.forEach(c=>ven.forEach(v=>{if(v.forWho.includes(c.ref))d.szs.forEach(x=>give(c,from(v),v.rem,x));}));
+  cust.forEach(c=>{if(c.plating&&fin[c.plating])d.szs.forEach(x=>give(c,'Finished stock se',fin[c.plating],x));});
+  cust.forEach(c=>d.szs.forEach(x=>give(c,'Raw stock se',stock,x)));
+  cust.forEach(c=>ven.forEach(v=>d.szs.forEach(x=>give(c,from(v),v.rem,x))));
+  cust.forEach(c=>c.short=Object.fromEntries(Object.entries(c.rem).filter(e=>e[1]>0)));
+  return {cust,ven,stock,fin};
+}
+function flowHtml(d){
+  const sz=d.szs,A=allocate(d),head=t=>`<tr><th>${t}</th>${sz.map(x=>`<th>${x}</th>`).join('')}<th>Total</th></tr>`;
+  const tot=o=>sz.reduce((n,x)=>n+(o[x]||0),0);
+  const row=(label,o,cls='',sub='')=>`<tr class="${cls}"><td>${label}${sub?'<div class="sub">'+sub+'</div>':''}</td>${sz.map(x=>`<td>${o[x]?f(o[x]):'–'}</td>`).join('')}<td><b>${f(tot(o))}</b></td></tr>`;
+  const grp=t=>`<tr class="grp"><td colspan="${sz.length+2}">${t}</td></tr>`;
+  const freeAll={...A.stock};Object.values(A.fin).forEach(q=>sz.forEach(x=>add(freeAll,x,q[x]||0)));A.ven.forEach(v=>sz.forEach(x=>add(freeAll,x,v.rem[x]||0)));
+  const shortAll={};A.cust.forEach(c=>sz.forEach(x=>add(shortAll,x,c.short[x]||0)));
+  const coName=h=>{const o=arr(S.orders).find(o=>arr(o.designs).some(g=>g===h||arr(g.varieties).includes(h)));return o?o.client+' ('+o.orderId+')':'';};
+  return `<div class="card"><b style="color:#534AB7">Kisko jayega, kahan se aayega</b><div class="sub">Purane order ko pehle</div><div class="scroll"><table>${head('Customer')}
+  ${A.cust.map(c=>grp(e(c.party)+' ('+e(c.no)+')'+(c.variety?' · '+e(c.variety):'')+' · '+(c.plating?e(c.plating):'<span class="red">Plating pata nahi</span>')+(canEdit()?` <button onclick="STK.plating('${e(c.key)}')">${c.plating?'Badlein':'Batayein'}</button>`:'')+(c.group?'<div class="sub">'+e(c.group)+'</div>':''))+row('Chahiye',c.left)+Object.entries(c.got).map(([k,v])=>row('&nbsp;&nbsp;'+e(k),v)).join('')+(tot(c.short)?row('&nbsp;&nbsp;Kam hai',c.short,'need'):'')).join('')||`<tr><td colspan="${sz.length+2}" style="color:#999">Is design ka koi customer order baaki nahi</td></tr>`}
+  </table></div></div>
+  <div class="card"><b style="color:#534AB7">Karigar se kya aa raha hai</b><div class="scroll"><table>${head('Karigar')}
+  ${A.ven.map(v=>row(e(v.party)+' ('+e(v.no)+')',v.left,'',v.forWho.length?'Order kiya tha: '+e([...new Set(v.forWho.map(coName).filter(Boolean))].join(', ')):'Kisi customer se link nahi')).join('')||`<tr><td colspan="${sz.length+2}" style="color:#999">Kisi karigar ke paas order baaki nahi</td></tr>`}
+  </table></div></div>
+  <div class="card"><b style="color:#534AB7">Free aur kam</b><div class="scroll"><table>${head('Maal')}
+  ${row('Raw stock free',A.stock,'good')}${Object.entries(A.fin).filter(x=>tot(x[1])).map(([p,q])=>row('Finished '+e(p)+' free',q,'good')).join('')}${A.ven.filter(v=>tot(v.rem)).map(v=>row(e(v.party)+' ('+e(v.no)+') se free',v.rem,'good')).join('')}${row('Total free (kisi ko bhi de sakte)',freeAll,'good')}${row('Total kam (banana hai)',shortAll,'need')}</table></div></div>`;
+}
+
+/* ── screens ── */
+const CSS=`<style>
+.stk{margin-top:10px}.stk .card{background:#fff;border:1.5px solid #D0CCF5;border-radius:12px;padding:12px;margin-bottom:10px}
+.stk table{width:100%;border-collapse:collapse;font-size:13.5px}.stk th{color:#534AB7;text-align:right;padding:6px;border-bottom:2px solid #EEEDFE;white-space:nowrap}
+.stk td{padding:7px 6px;text-align:right;border-bottom:1px solid #EEEDFE;white-space:nowrap}.stk td:first-child,.stk th:first-child{text-align:left;position:sticky;left:0;background:#fff}
+.stk .scroll{overflow-x:auto}.stk .need td{background:#fdecec;color:#B71C1C;font-weight:800}.stk .good td{color:#0F6E56;font-weight:700}.stk .grp td{color:#534AB7;font-weight:700;padding-top:12px}
+.stk img.ph,.stk .noph{width:56px;height:56px;border-radius:9px;border:1.5px solid #D0CCF5;object-fit:cover;cursor:zoom-in;background:#faf8ff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:#999}
+.stk img.big{width:90px;height:90px}.stk .sub{font-size:11px;color:#999;white-space:normal}
+.stk button{font-size:12px;font-weight:700;border-radius:8px;border:1.5px solid #AFA9EC;background:#fff;color:#3C3489;padding:6px 11px;cursor:pointer}
+.stk button.on{background:#534AB7;color:#fff;border-color:#534AB7}.stk .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.stk .warn{background:#FFF8E1;border:1.5px solid #FFD54F;border-radius:10px;padding:9px 12px;font-size:13px;margin-bottom:10px}
+.stk .red{color:#B71C1C;font-weight:800}.stk .grn{color:#0F6E56;font-weight:700}
+@media(max-width:600px){.stk .hidem{display:none}.stk table{font-size:12.5px}}
+</style>`;
+const photo=(d,big)=>d.img?`<img class="ph${big?' big':''}" loading="lazy" src="${e(d.img)}" onclick="event.stopPropagation();STK.zoom(this.src)">`:`<span class="noph">No photo</span>`;
+
+function names(d,kind,label){
+  const l=[...new Set(d.pend.filter(p=>p.kind===kind).map(p=>p.party+' ('+p.no+')'))];
+  return l.length?'<div class="sub">'+label+': '+e(l.slice(0,3).join(', '))+(l.length>3?' +'+(l.length-3):'')+'</div>':'';
+}
+function listHtml(){
+  let l=Object.values(M.D).filter(d=>d.tCo||d.tVo||d.tStock||d.open);
+  const q=norm(Q);
+  if(q)l=l.filter(d=>d.code.includes(q)||d.label.toUpperCase().includes(q));
+  else if(ONLY)l=l.filter(d=>d.tNeed>0);
+  l.sort((a,b)=>b.tNeed-a.tNeed||b.tStock-a.tStock);
+  return `<div class="bar"><input id="stk-q" placeholder="Design code search karein" value="${e(Q)}" oninput="STK.search(this.value)" style="min-width:200px">
+  <button class="${ONLY&&!q?'on':''}" onclick="STK.only(true)">Order karna hai</button><button class="${!ONLY&&!q?'on':''}" onclick="STK.only(false)">Sab design</button>
+  <span style="flex:1"></span><button onclick="STK.backup()">⬇️ Stock backup</button></div>
+  <div class="card"><div class="scroll"><table><tr><th>Design</th><th style="text-align:left">Code</th><th>Customer baaki</th><th>Stock</th><th>Aana baaki</th><th>Free</th><th>Order karo</th></tr>
+  ${l.slice(0,LIMIT).map(d=>`<tr style="cursor:pointer" onclick="STK.open('${e(d.code)}')"><td>${photo(d)}</td><td style="text-align:left"><b>${e(d.label)}</b>${d.open?'':'<div class="sub">ginti nahi hui</div>'}${names(d,'vo','Karigar')}${names(d,'co','Customer')}</td><td>${f(d.tCo)}</td><td class="${d.tStock<0?'red':''}">${f(d.tStock)}${Object.entries(d.finP).filter(x=>sum(x[1])).map(([p,q])=>'<div class="sub">'+e(p)+': '+f(sum(q))+'</div>').join('')}</td><td>${f(d.tVo)}</td><td class="grn">${f(sum(d.extra))}</td><td class="${d.tNeed?'red':'grn'}">${d.tNeed?f(d.tNeed):'Kaafi hai'}</td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;color:#999">Koi design nahi mila</td></tr>'}
+  </table></div>${l.length>LIMIT?`<div style="text-align:center;padding-top:10px"><button onclick="STK.more()">Aur dikhao (${l.length-LIMIT} baaki)</button></div>`:''}</div>
+  <div class="sub">Sab ginti pieces mein. Har size alag jodi jaati hai, isliye ek size ka extra doosri size ki kami poori nahi karta.</div>`;
+}
+
+function detailHtml(){
+  const d=M.D[CUR];if(!d){VIEW='list';return listHtml();}
+  const sz=d.szs,head=`<tr><th>Size</th>${sz.map(s=>`<th>${s}</th>`).join('')}<th>Total</th></tr>`;
+  const row=(label,o,cls='')=>`<tr class="${cls}"><td>${label}</td>${sz.map(s=>`<td class="${(o[s]||0)<0?'red':''}">${f(o[s]||0)}</td>`).join('')}<td>${f(sz.reduce((n,s)=>n+(o[s]||0),0))}</td></tr>`;
+  const grp=t=>`<tr class="grp"><td colspan="${sz.length+2}">${t}</td></tr>`;
+  const both=(a,b)=>Object.fromEntries(sz.map(s=>[s,(a[s]||0)+(b[s]||0)]));
+  const neg=sz.some(s=>d.stock[s]<0);
+  const ed=canEdit();
+  return `<div class="bar"><button onclick="STK.back()">‹ Back</button></div>
+  <div class="card"><div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${photo(d,true)}<div><div style="font-size:20px;font-weight:800;color:#3C3489">${e(d.label)}</div>
+  <div class="sub">${d.open?'Opening: '+day(dayEnd(d.open)):'Ginti nahi hui: stock sirf '+day(dayEnd(CUT0))+' ke baad ke maal ka hai'} · Sab pieces mein</div></div></div>
+  ${neg?'<div class="warn">⚠️ Kisi size mein jitna stock tha usse zyada maal bheja gaya dikh raha hai. Ginti ya entry check karein.</div>':''}
+  ${ed?`<div class="bar"><button onclick="STK.form('adj')">✏️ Correction (+/−)</button><button onclick="STK.form('move')">Raw → Finished</button>${d.open?'':'<button onclick="STK.form(\'opening\')">+ Opening ginti daalein</button>'}</div>`:''}
+  <b style="color:#534AB7">Kitna aur order karna hai?</b><div class="scroll"><table>${head}
+  ${Object.entries(d.coBy).filter(x=>sum(x[1])).map(([p,q])=>row('Customer ko bhejna: '+e(p||'plating pata nahi'),q)).join('')||row('Customer ko bhejna baaki',d.co)}${row('Raw stock',d.raw)}${Object.entries(d.finP).map(([p,q])=>row('Finished: '+e(p),q)).join('')}${row('Karigar se aana baaki',d.vo)}${row('Aur order karna hai',d.need,'need')}${row('Extra bachega',d.extra,'good')}</table></div></div>
+  ${flowHtml(d)}
+  <div class="card"><b style="color:#534AB7">Maal ka hisaab</b><div class="scroll"><table>${head}
+  ${row('Opening',both(d.oRaw,d.oFin))}
+  ${grp('Karigar / vendor')}${row('Order diya',both(d.in,d.vo))}${row('Aa gaya',d.in)}${row('Aana baaki',d.vo)}
+  ${grp('Customer')}${row('Customer ne manga',both(d.out,d.co))}${row('Bhej diya',d.out)}${row('Bhejna baaki',d.co)}
+  ${grp('Correction')}${row('Correction (+/−)',both(d.aRaw,d.aFin))}${row('Aaj ka stock',d.stock,'need')}</table></div></div>
+  <div class="card"><b style="color:#534AB7">Stock history</b><div class="scroll"><table><tr><th>Kya hua</th>${sz.map(s=>`<th>${s}</th>`).join('')}<th></th></tr>
+  ${d.moves.map(m=>`<tr><td>${day(m.at)} · ${e(m.text)}<div class="sub">${e([m.sub,m.variety,m.by].filter(Boolean).join(' · '))}</div></td>${sz.map(s=>{const n=m.sign*(+((m.q||{})[s])||0);return `<td class="${n>0?'grn':n<0?'red':''}">${n?(n>0?'+':'−')+f(Math.abs(n)):''}</td>`}).join('')}<td>${m.key&&ed?`<button onclick="STK.actual('${e(m.key)}')">Asli qty</button>`:''}</td></tr>`).join('')||`<tr><td colspan="${sz.length+2}" style="color:#999">Abhi koi entry nahi</td></tr>`}
+  </table></div></div>
+  ${d.pend.length?`<div class="card"><b style="color:#534AB7">Kam/zyada aaya ya gaya?</b> <span class="sub">Thoda maal aaya ya gaya ho to "Kam/zyada" dabayein</span><div class="scroll"><table><tr><th>Order</th>${sz.map(s=>`<th>${s}</th>`).join('')}<th></th></tr>
+  ${d.pend.map(p=>`<tr><td>${p.kind==='co'?'Bhejna: ':'Aana: '}${e(p.party)} (${e(p.no)})${p.variety?'<div class="sub">'+e(p.variety)+'</div>':''}</td>${sz.map(s=>`<td>${p.left[s]?f(p.left[s]):''}</td>`).join('')}<td>${ed?`<button onclick="STK.actual('${e(p.key)}')">Kam/zyada</button>`:''}</td></tr>`).join('')}</table></div></div>`:''}`;
+}
+
+function askHtml(){
+  return `<div class="bar"><button onclick="STK.back()">‹ Back</button></div>
+  <div class="card"><b style="color:#534AB7">In rows ki unit batayein (${M.ask.length})</b><div class="sub">Jab tak jawab nahi, ye rows stock ke hisaab mein nahi judengi. Order screen kuch nahi badlega.</div>
+  <div class="scroll"><table><tr><th>Order</th><th style="text-align:left">Design</th><th style="text-align:left">Unit likha hai</th><th></th></tr>
+  ${M.ask.map(r=>`<tr><td>${e(r.o.orderId)} · ${e(r.kind==='co'?r.o.client:r.o.vendor)}</td><td style="text-align:left">${e(r.label)} ${e(r.variety)}<div class="sub">${e(Object.entries(r.sizes).filter(x=>+x[1]>0).map(x=>x[0]+': '+x[1]).join(', '))}</div></td><td style="text-align:left">${e(r.unit)}</td><td>${canEdit()?`<button onclick="STK.unit('${e(r.key)}')">Batayein</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4" style="color:#999">Sab ho gaya ✅</td></tr>'}</table></div></div>`;
+}
+
+function draw(){
+  if(!BOX||!document.body.contains(BOX))return;
+  const q=document.getElementById('stk-q'),had=q&&document.activeElement===q,pos=had?q.selectionStart:0;
+  let body;
+  if(LED===null&&!ERR)body='<div class="card">Stock load ho raha hai…</div>';
+  else if(ERR)body=`<div class="warn">${e(ERR)} <button onclick="STK.reload()">Dobara try karein</button></div>`;
+  else{
+    M=build();
+    body=(VIEW==='detail'?detailHtml():VIEW==='ask'?askHtml():(M.ask.length?`<div class="warn">⚠️ ${M.ask.length} order rows ki unit saaf nahi hai (Box, Set, etc.). <button onclick="STK.asks()">Jawab dein</button></div>`:'')+listHtml());
+  }
+  const y=window.scrollY;BOX.innerHTML=CSS+'<div class="stk">'+body+'</div>';window.scrollTo(0,y);
+  if(had){const n=document.getElementById('stk-q');if(n){n.focus({preventScroll:true});n.setSelectionRange(pos,pos);}}
+}
+
+/* ── pop-ups (kept outside the page area so a background refresh cannot wipe typing) ── */
+function pop(html){close();const o=document.createElement('div');o.id='stk-pop';o.className='stk';o.style.cssText='position:fixed;inset:0;background:rgba(20,16,50,.6);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px;margin:0';
+  o.innerHTML=`<div class="card" style="max-width:560px;width:100%;max-height:88vh;overflow:auto;margin:0">${html}</div>`;document.body.appendChild(o);}
+function close(){const o=document.getElementById('stk-pop');if(o)o.remove();}
+const sizeInputs=(sz,vals)=>`<div class="scroll"><table><tr>${sz.map(s=>`<th>${s}</th>`).join('')}</tr><tr>${sz.map(s=>`<td><input type="number" inputmode="numeric" class="stk-n" data-s="${s}" style="width:70px" value="${vals&&vals[s]!==undefined?vals[s]:''}"></td>`).join('')}</tr></table></div>`;
+const readSizes=()=>{const q={};document.querySelectorAll('#stk-pop .stk-n').forEach(i=>{if(i.value!=='')q[i.dataset.s]=Math.round(+i.value)||0;});return q;};
+const actions=fn=>`<div class="bar" style="justify-content:flex-end;margin-top:10px"><button onclick="STK.close()">Cancel</button><button class="on" id="stk-ok" onclick="${fn}">Save</button></div>`;
+const platSel=(cur,hide)=>`<select id="stk-plat" style="width:auto;display:${hide?'none':'inline-block'};margin:6px 0"><option value="">— plating chunein —</option>${[...new Set([...PLATINGS,...(cur?[cur]:[])])].map(p=>`<option${p===cur?' selected':''}>${e(p)}</option>`).join('')}</select>`;
+const stageSel=()=>`<select id="stk-stage" style="width:auto;display:inline-block" onchange="document.getElementById('stk-plat').style.display=this.value==='fin'?'inline-block':'none'"><option value="raw">Raw</option><option value="fin">Finished</option></select>`;
+
+window.STK={
+  zoom(src){pop(`<img src="${e(src)}" style="width:100%;border-radius:10px" onclick="STK.close()"><div class="sub">Band karne ke liye photo dabayein</div>`);},
+  close,
+  search(v){Q=v;LIMIT=60;draw();},
+  only(v){ONLY=v;Q='';LIMIT=60;draw();},
+  more(){LIMIT+=100;draw();},
+  open(c){CUR=c;VIEW='detail';draw();window.scrollTo(0,0);},
+  back(){VIEW='list';draw();},
+  asks(){VIEW='ask';draw();},
+  async reload(){ERR='';LED=null;draw();await load();draw();},
+  form(kind){const d=M.D[CUR];
+    const title={adj:'Correction: jodna ho to 50, ghatana ho to -50',move:'Raw se Finished (plating ho gaya)',opening:'Opening ginti'}[kind];
+    pop(`<b>${e(d.label)} · ${title}</b><div class="sub">Pieces mein likhein</div>${kind==='move'?platSel():stageSel()+' '+platSel('',true)}${sizeInputs(d.szs)}
+    ${kind==='adj'?'<input id="stk-note" placeholder="Wajah (jaise: dobara ginti, toot gaya)" style="width:100%;margin-top:8px">':''}${kind==='opening'?'<div style="margin-top:8px">Ginti ki date <input type="date" id="stk-date" value="'+new Date(Date.now()+19800000).toISOString().slice(0,10)+'"></div>':''}${actions("STK.save('"+kind+"')")}`);},
+  async save(kind){const d=M.D[CUR],q=readSizes();if(!Object.values(q).some(v=>v)){showToast('Koi quantity likhein','red',2500);return;}
+    if(kind!=='adj'&&Object.values(q).some(v=>v<0)){showToast('Yahan minus nahi likh sakte','red',2500);return;}
+    const stage=(document.getElementById('stk-stage')||{}).value||'raw',note=((document.getElementById('stk-note')||{}).value||'').trim(),date=(document.getElementById('stk-date')||{}).value;
+    const plating=(document.getElementById('stk-plat')||{}).value||'';
+    if((kind==='move'||stage==='fin')&&!plating){showToast('Plating chunein','red',2500);return;}
+    const b=document.getElementById('stk-ok');b.disabled=true;
+    let ok;
+    if(kind==='move'){ok=await put({t:'adj',code:d.code,label:d.label,stage:'raw',q:Object.fromEntries(Object.entries(q).map(([s,n])=>[s,-n])),note:'Raw se Finished'});
+      if(ok)ok=await put({t:'adj',code:d.code,label:d.label,stage:'fin',plating,q,note:'Raw se Finished'});}
+    else if(kind==='opening')ok=await put({t:'opening',code:d.code,label:d.label,stage,plating:stage==='fin'?plating:'',q,date:date||CUT0});
+    else ok=await put({t:'adj',code:d.code,label:d.label,stage,plating:stage==='fin'?plating:'',q,note:note||'Correction'});
+    if(ok)close();else b.disabled=false;},
+  actual(key){const d=M.D[CUR],m=d.moves.find(x=>x.key===key),p=d.pend.find(x=>x.key===key),x=m||p;if(!x)return;
+    const prev=[...LED].reverse().find(a=>a.t==='actual'&&a.row===key);
+    const sz=Object.keys(x.ordered).sort(szSort);
+    pop(`<b>${x.kind==='co'?'Kitna maal bheja':'Kitna maal aaya'}: ${e(x.party)} (${e(x.no)})</b><div class="sub">Order: ${sz.map(s=>s+' = '+f(x.ordered[s])).join(', ')} pcs. Ab tak ka total asli number likhein.</div>
+    ${sizeInputs(sz,prev?prev.q:(m?m.q:{}))}${actions("STK.saveActual('"+e(key)+"')")}`);},
+  async saveActual(key){const q=readSizes();if(!Object.keys(q).length||Object.values(q).some(v=>v<0)){showToast('Sahi quantity likhein','red',2500);return;}
+    const d=M.D[CUR],m=d.moves.find(x=>x.key===key),x=m||d.pend.find(a=>a.key===key);
+    const full=Object.fromEntries(Object.keys(x.ordered).map(s=>[s,q[s]||0]));
+    const b=document.getElementById('stk-ok');b.disabled=true;
+    if(await put({t:'actual',row:key,code:d.code,q:full,moveAt:m?m.at:Date.now()}))close();else b.disabled=false;},
+  plating(key){const d=M.D[CUR],p=d.pend.find(x=>x.key===key);if(!p)return;
+    pop(`<b>${e(d.label)} · ${e(p.party)} (${e(p.no)})</b><div class="sub">Is customer ko kaunsi plating chahiye? ${e(p.group)}</div>${platSel(p.plating)}${actions("STK.savePlating('"+e(key)+"')")}`);},
+  async savePlating(key){const plating=document.getElementById('stk-plat').value;if(!plating){showToast('Plating chunein','red',2500);return;}
+    if(await put({t:'plating',row:key,plating}))close();},
+  unit(key){const r=M.ask.find(x=>x.key===key);if(!r)return;const box=/box/i.test(r.unit);
+    const units='<select id="stk-u" onchange="STK.calc()" style="width:auto;display:inline-block"><option value="1">pcs</option><option value="2">pairs</option><option value="4" selected>jotta</option><option value="6">6 pc set</option><option value="8">8pc set</option></select>';
+    pop(`<b>${e(r.label)} · ${e(r.o.orderId)}</b><div class="sub">Order mein unit: "${e(r.unit)}"</div>
+    <div style="margin:10px 0">1 ${e(r.unit||'unit')} = <input type="number" id="stk-a" value="${box?6:1}" style="width:60px;display:inline-block" oninput="STK.calc()"> ${box?'dibbi ×':'×'} <input type="number" id="stk-b" value="1" style="width:60px;display:inline-block" oninput="STK.calc()"> ${units}</div>
+    <div id="stk-t" class="grn"></div>${actions("STK.saveUnit('"+e(key)+"')")}`);STK.calc();},
+  calc(){const v=id=>+document.getElementById(id).value||0;document.getElementById('stk-t').textContent='= '+v('stk-a')*v('stk-b')*v('stk-u')+' pcs';},
+  async saveUnit(key){const v=id=>+document.getElementById(id).value||0,per=v('stk-a')*v('stk-b')*v('stk-u');
+    if(!(per>0)){showToast('Sahi number likhein','red',2500);return;}
+    if(await put({t:'unit',row:key,per}))close();},
+  backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([RAW||'null'],{type:'application/json'}));a.download='stock-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();},
+  // unused raw pieces of a design, for the hint on vendor orders
+  freeRaw(code){if(LED===null){load();return 0;}const d=build().D[norm(code)];return d?sum(allocate(d).stock):0;},
+  _model:()=>M,_load:load,
+};
+
+window.renderStockView=function(container){
+  BOX=document.createElement('div');container.appendChild(BOX);draw();
+  load().then(draw);
+  if(!TIMER)TIMER=setInterval(async()=>{if(!BOX||!document.body.contains(BOX)||BOX.offsetParent===null||document.getElementById('stk-pop')||document.hidden)return;if(await load())draw();},30000);
+};
+if(typeof S!=='undefined'&&S.mainView==='inventory'&&typeof renderInventory==='function')renderInventory();
+})();
 </script>
 </html>
