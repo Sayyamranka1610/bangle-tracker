@@ -20119,6 +20119,7 @@ window.STK={
   backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([RAW||'null'],{type:'application/json'}));a.download='stock-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();},
   // unused raw pieces of a design, for the hint on vendor orders
   freeRaw(code){if(LED===null){load();return 0;}const d=build().D[norm(code)];return d?sum(allocate(d).stock):0;},
+  all(){return LED===null?null:build().D;},
   _model:()=>M,_load:load,
 };
 
@@ -20128,6 +20129,105 @@ window.renderStockView=function(container){
   if(!TIMER)TIMER=setInterval(async()=>{if(!BOX||!document.body.contains(BOX)||BOX.offsetParent===null||document.getElementById('stk-pop')||document.hidden)return;if(await load())draw();},30000);
 };
 if(typeof S!=='undefined'&&S.mainView==='inventory'&&typeof renderInventory==='function')renderInventory();
+})();
+</script>
+<script>
+/* ── FAST MOVING DESIGNS (Analytics) ── what customers order again and again, to decide what to stock. Read-only. */
+(function(){
+let PERIOD=0,SORT='times',Q='',OPEN=null,LIMIT=25,STOCK=null;
+const norm=c=>String(c||'').trim().toUpperCase().replace(/^D-(?=\d)/,'');
+const nf=n=>Number(n||0).toLocaleString('en-IN');
+const dt=t=>t?fmtDate(new Date(t)):'—';
+const szSort=a=>btSortSizes(a);
+function data(){
+  const from=PERIOD?Date.now()-PERIOD*30.44*864e5:0,M={};let noUnit=0;
+  (S.orders||[]).forEach(o=>{
+    const at=Date.parse(o.startDate||o.createdAt||0)||0;
+    if(from&&at<from)return;
+    btRowsOfOrder(o).forEach(r=>{
+      const code=(r.code||'').trim();if(!code||!r.qty)return;
+      const per=_unitPieces(r.unit);if(!per){noUnit++;return;}
+      const variety=r.varName&&r.varName.toLowerCase()!=='default'?r.varName:'';
+      const key=norm(code)+'|'+variety.toUpperCase();
+      const d=M[key]||(M[key]={key,code,variety,img:'',orders:{},clients:{},sizes:{},pcs:0,last:0});
+      if(!d.img){const i=(r.images||[]).map(_resolveImgSrc).find(Boolean);if(i)d.img=i;}
+      const x=d.orders[o.id]||(d.orders[o.id]={no:o.orderId||'',client:o.client||'',at,pcs:0,group:r.name||''});
+      Object.entries(r.sizes||{}).forEach(([s,n])=>{const p=(Number(n)||0)*per;if(!p)return;d.sizes[s]=(d.sizes[s]||0)+p;x.pcs+=p;d.pcs+=p;});
+      d.clients[(o.client||'').trim().toUpperCase()]=1;
+      d.last=Math.max(d.last,at);
+    });
+  });
+  const list=Object.values(M).filter(d=>d.pcs>0);
+  list.forEach(d=>{d.times=Object.keys(d.orders).length;d.nc=Object.keys(d.clients).length;
+    const s=STOCK&&!d.variety?STOCK[norm(d.code)]:null;d.counted=!!(s&&s.open);d.stock=s?s.stock:{};d.tStock=s?s.tStock:0;});
+  const by={times:(a,b)=>b.times-a.times||b.pcs-a.pcs,pcs:(a,b)=>b.pcs-a.pcs||b.times-a.times,nc:(a,b)=>b.nc-a.nc||b.times-a.times||b.pcs-a.pcs}[SORT];
+  return {list:list.sort(by),noUnit};
+}
+const stockText=d=>!STOCK?'…':d.variety?'—':d.counted?nf(d.tStock):(d.tStock?nf(d.tStock)+' ':'')+'<div style="color:#999;font-weight:400;font-size:10px">not counted</div>';
+function detail(d){
+  const szs=szSort(Object.keys(d.sizes));
+  const ords=Object.values(d.orders).sort((a,b)=>b.at-a.at);
+  const c='padding:4px 12px;text-align:right;border:1px solid #E0DFFF';
+  return '<div style="padding:10px 14px">'
+    +'<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;margin-bottom:10px"><tr><th style="'+c+'">Size</th>'+szs.map(s=>'<th style="'+c+'">'+esc(s)+'</th>').join('')+'</tr>'
+    +'<tr><td style="'+c+'">Ordered (pcs)</td>'+szs.map(s=>'<td style="'+c+';font-weight:700">'+nf(d.sizes[s])+'</td>').join('')+'</tr>'
+    +'<tr><td style="'+c+'">Per order</td>'+szs.map(s=>'<td style="'+c+'">'+nf(Math.round(d.sizes[s]/d.times))+'</td>').join('')+'</tr>'
+    +(d.counted||d.tStock?'<tr><td style="'+c+'">In stock now</td>'+szs.map(s=>'<td style="'+c+'">'+nf(d.stock[s])+'</td>').join('')+'</tr>':'')
+    +'</table></div>'
+    +ords.map(o=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid #F0EFFA;font-size:12px"><div><b style="color:#3C3489">'+esc(o.client)+'</b> <span style="color:#999">· '+esc(o.no)+' · '+esc(o.group)+'</span></div><div style="white-space:nowrap"><b>'+nf(o.pcs)+' pcs</b> <span style="color:#8A87A8">· '+dt(o.at)+'</span></div></div>').join('')
+    +'</div>';
+}
+function draw(){
+  const el=document.getElementById('fm-box');if(!el)return;
+  const {list,noUnit}=data();
+  const q=Q.trim().toLowerCase();
+  const rows=q?list.filter(d=>(d.code+' '+d.variety+' '+Object.values(d.orders).map(o=>o.client).join(' ')).toLowerCase().includes(q)):list;
+  const btn=(on,fn,t)=>'<button onclick="'+fn+'" style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;border:1.5px solid #534AB7;background:'+(on?'#534AB7':'#fff')+';color:'+(on?'#fff':'#534AB7')+'">'+t+'</button>';
+  const th=(t,r)=>'<th style="padding:6px 8px;text-align:'+(r?'right':'left')+'">'+t+'</th>';
+  el.innerHTML='<h3 style="font-size:16px;color:#3C3489;margin:0 0 4px">🔥 Fast moving designs</h3>'
+    +'<p style="font-size:12px;color:#8A87A8;margin:0 0 10px">From customer orders. Tap a design for sizes and customers.</p>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+[[0,'All time'],[6,'Last 6 months'],[3,'Last 3 months']].map(p=>btn(PERIOD===p[0],'FAST.period('+p[0]+')',p[1])).join('')
+    +'<span style="width:14px"></span>'+[['times','Most orders'],['pcs','Most pieces'],['nc','Most customers']].map(s=>btn(SORT===s[0],"FAST.sort('"+s[0]+"')",s[1])).join('')+'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:8px"><input id="fm-q" value="'+esc(Q)+'" placeholder="Search design or customer…" oninput="FAST.search(this.value)" style="flex:1;padding:8px 11px;border:1.5px solid #E0DFFF;border-radius:8px">'
+    +'<button onclick="FAST.excel()" style="background:#534AB7;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:700">📥 Export to Excel</button></div>'
+    +(rows.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #E0DFFF"><thead><tr style="background:#F7F6FF;color:#8A87A8">'
+      +th('Photo')+th('Design')+th('Orders',1)+th('Customers',1)+th('Total pcs',1)+th('Per order',1)+th('In stock',1)+th('Last ordered',1)+'</tr></thead><tbody>'
+      +rows.slice(0,LIMIT).map((d,i)=>{const td='padding:6px 8px;text-align:right;';const open=OPEN===d.key;
+        return '<tr style="border-top:1px solid #EFEDFF;cursor:pointer" onclick="FAST.open('+i+')">'
+          +'<td style="padding:5px 8px">'+(d.img?'<img src="'+esc(d.img)+'" loading="lazy" style="width:72px;height:72px;border-radius:8px;object-fit:cover">':'<span style="color:#BBB;font-size:11px">no photo</span>')+'</td>'
+          +'<td style="padding:6px 8px;font-weight:700;color:#3C3489">'+esc(d.code)+(d.variety?' · '+esc(d.variety):'')+' <span style="color:#AAA;font-size:10px">'+(open?'▾':'▸')+'</span></td>'
+          +'<td style="'+td+'font-weight:700;color:#534AB7;font-size:15px">'+d.times+'</td><td style="'+td+'">'+d.nc+'</td>'
+          +'<td style="'+td+'font-weight:700">'+nf(d.pcs)+'</td><td style="'+td+'">'+nf(Math.round(d.pcs/d.times))+'</td>'
+          +'<td style="'+td+'font-weight:700">'+stockText(d)+'</td><td style="'+td+'color:#888">'+dt(d.last)+'</td></tr>'
+          +(open?'<tr><td colspan="8" style="background:#FBFAFF;border-top:1px dashed #E0DFFF">'+detail(d)+'</td></tr>':'');}).join('')
+      +'</tbody></table></div>':'<div style="padding:20px;text-align:center;color:#8A87A8">No design found.</div>')
+    +(rows.length>LIMIT?'<div style="text-align:center;margin-top:8px">'+btn(false,'FAST.more()','Show more ('+(rows.length-LIMIT)+')')+'</div>':'')
+    +'<div style="font-size:11px;color:#AAA;margin-top:6px">'+rows.length+' designs'+(noUnit?' · '+noUnit+' rows left out because the piece count of their unit is not known':'')+'</div>';
+  FAST._rows=rows;
+}
+window.FAST={
+  period(p){PERIOD=p;LIMIT=25;OPEN=null;draw();},
+  sort(s){SORT=s;LIMIT=25;OPEN=null;draw();},
+  search(v){Q=v;LIMIT=25;draw();const i=document.getElementById('fm-q');if(i){i.focus();i.setSelectionRange(v.length,v.length);}},
+  open(i){const d=FAST._rows[i];OPEN=OPEN===d.key?null:d.key;draw();},
+  more(){LIMIT+=50;draw();},
+  excel(){
+    if(typeof XLSX==='undefined'){showToast('Export library still loading — try again in a moment','amber');return;}
+    const {list}=data();const szs=szSort([...new Set(list.flatMap(d=>Object.keys(d.sizes)))]);
+    const rows=list.map(d=>{const o={'Design':d.code,'Variety':d.variety,'Orders':d.times,'Customers':d.nc,'Total pcs':d.pcs,'Per order':Math.round(d.pcs/d.times),'In stock':d.counted||d.tStock?d.tStock:'','Last ordered':dt(d.last)};szs.forEach(s=>o[s]=d.sizes[s]||'');return o;});
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Fast moving');
+    XLSX.writeFile(wb,'Fast_moving_designs_'+new Date().toISOString().slice(0,10)+'.xlsx');
+  },
+  data
+};
+const base=window.renderAnalytics;
+window.renderAnalytics=function(){
+  base.apply(this,arguments);
+  const c=document.getElementById('view-analytics');if(!c)return;
+  const box=document.createElement('div');box.id='fm-box';box.style.cssText='background:#fff;border:1.5px solid #E0DFFF;border-radius:12px;padding:14px;margin-bottom:14px';
+  c.insertBefore(box,c.firstChild);draw();
+  if(window.STK){const use=()=>{const m=STK.all();if(m){STOCK=m;draw();}};use();STK._load().then(use);}
+};
 })();
 </script>
 </html>
